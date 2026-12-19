@@ -1,6 +1,7 @@
 pub mod library;
 pub mod media;
 pub mod net;
+pub mod partners;
 pub mod profile;
 pub mod rendezvous;
 pub mod stream;
@@ -8,7 +9,7 @@ pub mod stream;
 use std::{path::PathBuf, sync::Arc};
 
 use library::{Library, MovieInfo};
-use net::{JoinInfo, Net};
+use net::{JoinInfo, Net, PartnerStatus};
 use profile::ProfileStore;
 use serde_json::{json, Value};
 use tauri::{Emitter, Manager};
@@ -49,7 +50,9 @@ fn get_profile(state: State) -> Option<String> {
 
 #[tauri::command]
 fn set_profile(state: State, name: String) -> CmdResult<()> {
-    state.profile.set_name(&name).map_err(err)
+    state.profile.set_name(&name).map_err(err)?;
+    state.net.set_name(state.profile.display_name());
+    Ok(())
 }
 
 #[tauri::command]
@@ -91,13 +94,35 @@ async fn host_start(state: State<'_>) -> CmdResult<String> {
 }
 
 #[tauri::command]
-fn host_answer(state: State, accept: bool) {
-    state.net.answer_join(accept);
+fn host_answer(state: State, accept: bool, remember: bool) {
+    state.net.answer_join(accept, remember);
 }
 
 #[tauri::command]
 async fn join_session(state: State<'_>, code: String) -> CmdResult<JoinInfo> {
     state.net.join(&code, state.profile.display_name()).await.map_err(err)
+}
+
+#[tauri::command]
+async fn join_partner(state: State<'_>, id: String) -> CmdResult<JoinInfo> {
+    state.net.join_partner(&id, state.profile.display_name()).await.map_err(err)
+}
+
+/// Trusted partners, checked live (online / hosting). Takes up to ~8 s when one is offline.
+#[tauri::command]
+async fn partners_status(state: State<'_>) -> CmdResult<Vec<PartnerStatus>> {
+    Ok(state.net.partners_status().await)
+}
+
+/// Trusted partners as last seen, without touching the network.
+#[tauri::command]
+fn partners_list(state: State) -> Vec<partners::Partner> {
+    state.net.partners()
+}
+
+#[tauri::command]
+fn partner_forget(state: State, id: String) {
+    state.net.forget_partner(&id);
 }
 
 #[tauri::command]
@@ -155,12 +180,14 @@ pub fn run() {
             });
             let library = Library::open(&dir)?;
             let (net, stream_port) = tauri::async_runtime::block_on(async {
-                let net = Net::new(library.clone(), emit.clone())?;
+                let net = Net::new(library.clone(), emit.clone(), &dir).await?;
                 let port = stream::start(library.clone(), net.clone()).await?;
                 anyhow::Ok((net, port))
             })?;
+            let profile = ProfileStore::open(&dir);
+            net.set_name(profile.display_name());
             app.manage(Arc::new(AppState {
-                profile: ProfileStore::open(&dir),
+                profile,
                 library,
                 net,
                 stream_port,
@@ -171,7 +198,7 @@ pub fn run() {
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::Destroyed = event {
                 let state = window.state::<Arc<AppState>>().inner().clone();
-                tauri::async_runtime::block_on(state.net.leave());
+                tauri::async_runtime::block_on(state.net.shutdown());
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -185,6 +212,10 @@ pub fn run() {
             host_start,
             host_answer,
             join_session,
+            join_partner,
+            partners_status,
+            partners_list,
+            partner_forget,
             leave_session,
             remote_library,
             download_start,

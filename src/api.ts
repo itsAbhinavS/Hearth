@@ -11,6 +11,9 @@ export type MovieInfo = {
   hasThumb: boolean;
 };
 
+/** A trusted partner, as last checked. */
+export type PartnerStatus = { id: string; name: string; online: boolean; hosting: boolean; busy: boolean };
+
 export type BufferStatus = { ahead: number; progress: number };
 
 export const api = {
@@ -22,8 +25,12 @@ export const api = {
   ffmpegStatus: () => invoke<boolean>("ffmpeg_status"),
   ffmpegInstall: () => invoke<void>("ffmpeg_install"),
   hostStart: () => invoke<string>("host_start"),
-  hostAnswer: (accept: boolean) => invoke<void>("host_answer", { accept }),
+  hostAnswer: (accept: boolean, remember: boolean) => invoke<void>("host_answer", { accept, remember }),
   join: (code: string) => invoke<{ hostName: string }>("join_session", { code }),
+  joinPartner: (id: string) => invoke<{ hostName: string }>("join_partner", { id }),
+  partnersList: () => invoke<{ id: string; name: string; added: number }[]>("partners_list"),
+  partnersStatus: () => invoke<PartnerStatus[]>("partners_status"),
+  partnerForget: (id: string) => invoke<void>("partner_forget", { id }),
   leave: () => invoke<void>("leave_session"),
   remoteLibrary: () => invoke<MovieInfo[]>("remote_library"),
   download: (id: string) => invoke<void>("download_start", { id }),

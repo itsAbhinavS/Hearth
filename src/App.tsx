@@ -1,13 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, errText, MovieInfo, on } from "./api";
+import { api, errText, MovieInfo, on, PartnerStatus } from "./api";
 import Welcome from "./screens/Welcome";
 import Home from "./screens/Home";
 import Room, { Session } from "./screens/Room";
-import { HostingModal, JoinModal, JoinRequestModal, Toast } from "./components/Modals";
+import { HostingModal, JoinModal, JoinRequestModal, PartnerJoinModal, Toast } from "./components/Modals";
+import { canJoin, PartnerView } from "./components/Partners";
 import Player from "./screens/Player";
 import { Model, SyncController } from "./sync";
 import { VoiceController } from "./voice";
-import { Play } from "./icons";
+import { Play, SignIn } from "./icons";
+
+/** How often the Home screen checks on remembered partners. */
+const PARTNER_CHECK_MS = 15000;
 
 type Screen = "loading" | "welcome" | "home" | "room";
 type Modal = null | "hosting" | "join";
@@ -27,12 +31,40 @@ export default function App() {
   const [model, setModel] = useState<Model | null>(null);
   const [playing, setPlaying] = useState<MovieInfo | null>(null);
   const [dismissed, setDismissed] = useState<string | null>(null);
+  const [partners, setPartners] = useState<PartnerView[]>([]);
+  const [partnerJoin, setPartnerJoin] = useState<PartnerView | null>(null);
+  const [roomOpened, setRoomOpened] = useState<PartnerView | null>(null);
+  const wasJoinable = useRef<Record<string, boolean>>({});
   const sessionRef = useRef<Session | null>(null);
   sessionRef.current = session;
   const playingRef = useRef<MovieInfo | null>(null);
   playingRef.current = playing;
 
   const refreshLibrary = useCallback(() => api.library().then(setLibrary), []);
+
+  const loadPartners = useCallback(
+    () =>
+      api.partnersList().then((list) =>
+        setPartners((old) =>
+          list.map(
+            (p) =>
+              old.find((o) => o.id === p.id) ?? { id: p.id, name: p.name, online: false, hosting: false, busy: false, checked: false },
+          ),
+        ),
+      ),
+    [],
+  );
+
+  // A status update for one partner (from our own check or from theirs).
+  const partnerSeen = useCallback((st: PartnerStatus) => {
+    const view = { ...st, checked: true };
+    setPartners((list) => list.map((p) => (p.id === st.id ? view : p)));
+    const joinable = canJoin(view);
+    // "Abhinav opened their room": only when it changes, and only when we're free to join.
+    if (joinable && !wasJoinable.current[st.id] && !sessionRef.current) setRoomOpened(view);
+    if (!joinable) setRoomOpened((r) => (r?.id === st.id ? null : r));
+    wasJoinable.current[st.id] = joinable;
+  }, []);
   const refreshRemote = useCallback(() => {
     if (sessionRef.current?.role === "guest") api.remoteLibrary().then(setRemote);
   }, []);
@@ -40,6 +72,7 @@ export default function App() {
   useEffect(() => {
     api.streamBase().then(setBase);
     refreshLibrary();
+    loadPartners();
     api.getProfile().then((n) => {
       if (n) {
         setName(n);
@@ -64,6 +97,8 @@ export default function App() {
         refreshLibrary();
       }),
       on("remote-library-changed", () => refreshRemote()),
+      on("partners-changed", () => loadPartners()),
+      on<PartnerStatus>("partner-presence", (st) => partnerSeen(st)),
       on<{ finished: boolean }>("download-progress", (p) => {
         const now = Date.now();
         if (p.finished || now - lastRefresh > 1000) {
@@ -74,7 +109,17 @@ export default function App() {
       }),
     ];
     return () => subs.forEach((s) => s.then((f) => f()));
-  }, [refreshLibrary, refreshRemote]);
+  }, [refreshLibrary, refreshRemote, loadPartners, partnerSeen]);
+
+  // Check on remembered partners while we're on Home. Each check also tells them our
+  // status. Results come back as partner-presence events.
+  const onHome = screen === "home" && !session;
+  useEffect(() => {
+    if (!onHome || partners.length === 0) return;
+    api.partnersStatus();
+    const t = setInterval(() => api.partnersStatus(), PARTNER_CHECK_MS);
+    return () => clearInterval(t);
+  }, [onHome, partners.length]);
 
   useEffect(() => {
     if (!notice) return;
@@ -150,6 +195,8 @@ export default function App() {
 
   function joined(hostName: string) {
     setModal(null);
+    setPartnerJoin(null);
+    setRoomOpened(null);
     setSession({ role: "guest", hostName, guestName: name, partnerOnline: true });
     startSync("guest");
     setScreen("room");
@@ -201,6 +248,7 @@ export default function App() {
           voice={voice}
           base={base}
           movies={roomMovies}
+          partnerNames={partners.map((p) => p.name)}
           onPick={pick}
           onImported={refreshLibrary}
           onLeave={leave}
@@ -210,6 +258,17 @@ export default function App() {
           name={name}
           base={base}
           library={library}
+          partners={partners}
+          onJoinPartner={(p) => {
+            setRoomOpened(null);
+            setPartnerJoin(p);
+          }}
+          onForgetPartner={(id) => {
+            api.partnerForget(id).then(loadPartners);
+            setPartners((list) => list.filter((p) => p.id !== id));
+            setRoomOpened((r) => (r?.id === id ? null : r));
+            delete wasJoinable.current[id];
+          }}
           onHost={() => setModal("hosting")}
           onJoin={() => setModal("join")}
           onImported={refreshLibrary}
@@ -226,11 +285,12 @@ export default function App() {
         />
       )}
       {modal === "join" && <JoinModal onJoined={joined} onCancel={() => setModal(null)} />}
+      {partnerJoin && <PartnerJoinModal partner={partnerJoin} onJoined={joined} onCancel={() => setPartnerJoin(null)} />}
       {joinRequest && (
         <JoinRequestModal
           name={joinRequest}
-          onAnswer={(accept) => {
-            api.hostAnswer(accept);
+          onAnswer={(accept, remember) => {
+            api.hostAnswer(accept, remember);
             setJoinRequest(null);
           }}
         />
@@ -261,6 +321,28 @@ export default function App() {
           }
         >
           <b>{model?.openedBy || "Your partner"}</b> started <b>{invite.title}</b>. Watch together?
+        </Toast>
+      )}
+      {roomOpened && onHome && !modal && !partnerJoin && !invite && (
+        <Toast
+          actions={
+            <>
+              <button
+                className="btn red small"
+                onClick={() => {
+                  setPartnerJoin(roomOpened);
+                  setRoomOpened(null);
+                }}
+              >
+                <SignIn /> Join
+              </button>
+              <button className="btn ghost small" onClick={() => setRoomOpened(null)}>
+                Not now
+              </button>
+            </>
+          }
+        >
+          <b>{roomOpened.name}</b> opened their room. Join now?
         </Toast>
       )}
       {notice && !invite && <Toast>{notice}</Toast>}

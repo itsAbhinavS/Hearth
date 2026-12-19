@@ -6,6 +6,7 @@ Desktop app for two people in different places to watch a movie from the host's 
 
 - Tauri 2 desktop app: Rust core in `src-tauri/`, React 19 + TypeScript + Vite UI in `src/`
 - P2P: iroh (QUIC) with the ALPN `hearth/1`. The 6-digit room code finds the host through a pkarr record on the Mainline DHT.
+- Identity and trust: one permanent ed25519 key per install (`identity.key`, `src-tauri/src/partners.rs`). Remembered partners are in `partners.json`. A second ALPN, `hearth/presence/1`, reports online / hosting status, and only to trusted devices.
 - Movies: converted with ffmpeg to H.264/AAC MP4 with faststart. A movie's ID is the BLAKE3 hash of the file. Files are split into 1 MiB chunks, each with its own hash.
 - Downloads use Hearth's own chunk protocol (`src-tauri/src/net.rs`), fetching the chunks at the playhead first. Playback goes through a local axum range server (`src-tauri/src/stream.rs`).
 - Sync: the host holds the playback state (`src/sync.ts`).

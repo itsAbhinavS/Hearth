@@ -21,4 +21,5 @@ export {
   SpeakerHigh,
   SpeakerLow,
   SpeakerX,
+  Trash,
 } from "@phosphor-icons/react";

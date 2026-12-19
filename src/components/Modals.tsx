@@ -109,18 +109,69 @@ export function JoinModal({ onJoined, onCancel }: { onJoined: (hostName: string)
   );
 }
 
-export function JoinRequestModal({ name, onAnswer }: { name: string; onAnswer: (accept: boolean) => void }) {
+export function JoinRequestModal({ name, onAnswer }: { name: string; onAnswer: (accept: boolean, remember: boolean) => void }) {
+  const [remember, setRemember] = useState(true);
   return (
     <div className="modal-back">
       <div className="modal">
         <h2>{name} wants to join</h2>
         <p className="muted">They'll see your movies and watch together with you.</p>
+        <label className="check">
+          <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+          <span>
+            Remember {name}. Next time they can join from their Home screen, without a code.
+          </span>
+        </label>
         <div className="modal-actions">
-          <button className="btn ghost" onClick={() => onAnswer(false)}>
+          <button className="btn ghost" onClick={() => onAnswer(false, false)}>
             Decline
           </button>
-          <button className="btn red" onClick={() => onAnswer(true)}>
+          <button className="btn red" onClick={() => onAnswer(true, remember)}>
             Let them in
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Joining a trusted partner's room directly: no code, no waiting for approval. */
+export function PartnerJoinModal({
+  partner,
+  onJoined,
+  onCancel,
+}: {
+  partner: { id: string; name: string };
+  onJoined: (hostName: string) => void;
+  onCancel: () => void;
+}) {
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .joinPartner(partner.id)
+      .then((info) => !cancelled && onJoined(info.hostName))
+      .catch((e) => !cancelled && setError(errText(e)));
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  return (
+    <div className="modal-back">
+      <div className="modal">
+        <h2>{error ? "Couldn't join" : `Joining ${partner.name}'s room…`}</h2>
+        {error ? <p className="error">{error}</p> : <div className="spinner" />}
+        <div className="modal-actions">
+          <button
+            className="btn ghost"
+            onClick={() => {
+              if (!error) api.leave();
+              onCancel();
+            }}
+          >
+            {error ? "Close" : "Cancel"}
           </button>
         </div>
       </div>

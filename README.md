@@ -14,6 +14,7 @@ Hearth is a desktop app for two people (for example a couple in two different st
    - Hearth gives that copy a **movie ID**: the BLAKE3 hash of the file. The title is just a label; the ID is what identifies the movie.
 3. The host clicks **Host**. Hearth shows a **6-digit code**. The host sends it to the partner (WhatsApp, call, anything).
 4. The partner clicks **Join**, types the code, and the host gets **"<name> wants to join. Accept?"**. After accepting, both are in the room. The host's name is shown at the top right with an online dot, and so is the partner's.
+   - **Remember** (ticked by default on the accept prompt) makes them trusted partners. Next time there's no code and no prompt: each Home screen shows the other with a live status (**Online**, **Hosting now**, **Offline**), and when the host opens a room the partner gets **"<name> opened their room. Join now?"** and joins with one click. Either side can **Forget** the other.
 5. The partner sees the host's library. For every movie Hearth compares the **movie ID** with the partner's own library:
    - **Ready**: the partner already has this exact file (same ID), so nothing is downloaded again, even across many sessions.
    - **Partial 40%**: part of it was downloaded before; Hearth resumes from where it stopped.
@@ -148,7 +149,7 @@ HEARTH_TEST_VIDEOS="C:/videos/sample.mkv" cargo test -- --nocapture
 ```
 
 - `tests/import.rs`: import, movie ID, same file gives the same ID, library survives a restart.
-- `tests/session.rs`: real end-to-end run over the internet: code published on the DHT, partner resolves it, iroh connection, join approval, library exchange, voice datagrams both ways, seeking into an undownloaded part, full download, byte-identical copy, "host ended the session".
+- `tests/session.rs`: real end-to-end run over the internet: code published on the DHT, partner resolves it, iroh connection, join approval, library exchange, voice datagrams both ways, trusted partner presence and rejoin without a code (and no answer for strangers), seeking into an undownloaded part, full download, byte-identical copy, "host ended the session".
 
 ## Branches
 
@@ -167,6 +168,7 @@ Working:
 - Play while downloading (playhead first, background fill, every chunk verified)
 - "<name> started <movie>. Watch together?" prompt
 - Synced play / pause / seek from either side, drift correction, shared loading screen with name and %, "Start without <name>" for the host
+- Trusted partner reconnect: every install keeps one permanent device key, so its iroh ID never changes. A remembered partner joins straight from the Home screen with no code or prompt. Live presence (online / hosting) over a separate small protocol that only answers trusted devices, checked every 15 s and pushed instantly when someone opens a room
 - Voice chat: mic button in the room and the player (off until pressed, Windows / WebView asks for mic permission the first time), live level ring, partner speaking glow, partner volume, ~60 ms jitter buffer that drops old audio so the delay never grows
 
 Not done yet:
@@ -174,4 +176,3 @@ Not done yet:
 1. Posters for movies the partner hasn't downloaded yet
 2. Subtitles
 3. Publish the installer on GitHub Releases + auto update
-4. Remember a trusted partner so the code isn't needed every time

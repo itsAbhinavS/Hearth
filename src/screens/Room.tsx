@@ -19,6 +19,8 @@ type Props = {
   me: string;
   session: Session;
   voice: VoiceController | null;
+  /** Remembered partners, who can join without the code. */
+  partnerNames: string[];
   base: string;
   movies: MovieInfo[];
   onPick: (m: MovieInfo) => void;
@@ -42,7 +44,7 @@ function Person({ name, role, online, color }: { name: string; role: string; onl
   );
 }
 
-export default function Room({ me, session, voice, base, movies, onPick, onImported, onLeave }: Props) {
+export default function Room({ me, session, voice, partnerNames, base, movies, onPick, onImported, onLeave }: Props) {
   const [copied, setCopied] = useState(false);
   const isHost = session.role === "host";
   const hero = movies.find((m) => m.hasThumb);
@@ -101,7 +103,9 @@ export default function Room({ me, session, voice, base, movies, onPick, onImpor
             {isHost
               ? session.guestName
                 ? `${session.guestName} can see your movies. Pick one to watch together.`
-                : `Send the code ${session.code} to your partner.`
+                : partnerNames.length
+                  ? `${partnerNames.join(" or ")} can join straight from their Home screen. For anyone else, send the code ${session.code}.`
+                  : `Send the code ${session.code} to your partner.`
               : "Pick a movie. It plays while it downloads, and stays on your computer for next time."}
           </p>
         </div>

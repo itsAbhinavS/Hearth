@@ -2,11 +2,15 @@ import type { MovieInfo } from "../api";
 import Logo from "../components/Logo";
 import MovieCard from "../components/MovieCard";
 import ImportZone from "../components/ImportZone";
+import Partners, { PartnerView } from "../components/Partners";
 
 type Props = {
   name: string;
   base: string;
   library: MovieInfo[];
+  partners: PartnerView[];
+  onJoinPartner: (p: PartnerView) => void;
+  onForgetPartner: (id: string) => void;
   onHost: () => void;
   onJoin: () => void;
   onImported: () => void;
@@ -14,7 +18,7 @@ type Props = {
 
 import { Broadcast, SignIn } from "../icons";
 
-export default function Home({ name, base, library, onHost, onJoin, onImported }: Props) {
+export default function Home({ name, base, library, partners, onJoinPartner, onForgetPartner, onHost, onJoin, onImported }: Props) {
   const latest = library.find((m) => m.hasThumb);
   return (
     <div className="home">
@@ -44,6 +48,7 @@ export default function Home({ name, base, library, onHost, onJoin, onImported }
               <SignIn /> Join
             </button>
           </div>
+          <Partners partners={partners} onJoin={onJoinPartner} onForget={onForgetPartner} />
         </div>
       </section>
 
