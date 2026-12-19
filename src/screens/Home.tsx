@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { MovieInfo } from "../api";
 import Logo from "../components/Logo";
 import MovieCard from "../components/MovieCard";
@@ -20,11 +21,12 @@ import { Broadcast, SignIn } from "../icons";
 
 export default function Home({ name, base, library, partners, onJoinPartner, onForgetPartner, onHost, onJoin, onImported }: Props) {
   const latest = library.find((m) => m.hasThumb);
+  const [scrolled, setScrolled] = useState(false);
   return (
-    <div className="home">
-      <header className="topbar">
+    <div className="home" onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 8)}>
+      <header className={`topbar ${scrolled ? "solid" : ""}`} data-tauri-drag-region>
         <Logo />
-        <div className="topbar-right">
+        <div className="topbar-right" data-tauri-drag-region>
           <span className="me-chip">
             <span className="avatar">{name.charAt(0).toUpperCase()}</span>
             {name}

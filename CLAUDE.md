@@ -27,6 +27,10 @@ Desktop app for two people in different places to watch a movie from the host's 
 
 Netflix-like dark theme: background `#141414`, red `#e50914`, all colours as CSS variables in `src/styles.css`. Plain CSS, no UI framework.
 
+- **No native title bar.** The window has `decorations: false`. Minimize, maximize/restore and close are `src/components/WindowControls.tsx` (Phosphor fill `MinusCircle`, `ArrowCircleUpRight`/`ArrowCircleDownLeft`, `XCircle`), fixed in the top-right corner over every screen.
+- Any screen with a top bar must keep `--controls-w` free on the right and mark the bar and its empty containers `data-tauri-drag-region`, so the window can be dragged. A screen with no bar uses `<div className="drag-strip" data-tauri-drag-region />`.
+- Spacing: `--gutter` is the one left/right margin, shared by the bar, hero, rows and player. `--bar-h` is the top bar height.
+
 ## Commands (Git Bash)
 
 ```

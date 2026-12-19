@@ -3,6 +3,8 @@
 // Always the "fill" weight. main.tsx sets fill as the default for the whole app,
 // so import icons from here only, never straight from the package.
 export {
+  ArrowCircleDownLeft,
+  ArrowCircleUpRight,
   ArrowClockwise,
   ArrowCounterClockwise,
   ArrowLeft,
@@ -13,6 +15,7 @@ export {
   IconContext,
   Microphone,
   MicrophoneSlash,
+  MinusCircle,
   Pause,
   Play,
   Plus,
@@ -22,4 +25,5 @@ export {
   SpeakerLow,
   SpeakerX,
   Trash,
+  XCircle,
 } from "@phosphor-icons/react";
