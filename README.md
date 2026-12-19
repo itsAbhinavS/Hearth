@@ -1,0 +1,126 @@
+# Hearth
+
+Watch movies together from two different places, as if you were on the same couch.
+
+Hearth is a desktop app for two people (for example a couple in two different states) to watch a movie that sits on **one person's own computer**, together and in sync, while talking over voice. There is no streaming service and no central server holding the movie. The person who has the movie **hosts a session on their own machine**, the other person joins with a **6-digit code**, and the movie is streamed to them peer-to-peer while it is being downloaded, the way a YouTube video plays while it loads.
+
+---
+
+## The idea in plain words
+
+1. Both people install Hearth. On first launch it asks **"What should we call you?"** and only a name is stored (no account, no login).
+2. The host drags a movie (say *Titanic*) into Hearth.
+   - Hearth makes **its own copy** in the app's library folder. The original file is never touched or moved.
+   - Hearth gives that copy a **movie ID**: the BLAKE3 hash of the file. The title is just a label; the ID is what identifies the movie.
+3. The host clicks **Host**. Hearth shows a **6-digit code**. The host sends it to the partner (WhatsApp, call, anything).
+4. The partner clicks **Join**, types the code, and the host gets **"<name> wants to join. Accept?"**. After accepting, both are in the room. The host's name is shown at the top right with an online dot, and so is the partner's.
+5. The partner sees the host's library. For every movie Hearth compares the **movie ID** with the partner's own library:
+   - **Ready**: the partner already has this exact file (same ID), so nothing is downloaded again, even across many sessions.
+   - **Partial 40%**: part of it was downloaded before; Hearth resumes from where it stopped.
+   - **Not downloaded**: it will be streamed and saved as it plays.
+6. Either person presses **Play**. The other person gets **"<name> started Titanic. Watch together?"**, opens it, and lands at the same position.
+7. While watching, the movie keeps downloading in the background, **playhead first**. Every piece that arrives is saved, so by the end of the movie the partner has the full copy.
+8. Either person can play, pause and seek. The other side follows.
+9. If the partner's download falls behind the playback, **both players pause** and show a loading screen:
+   - Host sees: *"<partner> is still loading… 63%. Please wait."*
+   - Partner sees: *"Loading from <host>'s device… 63%."*
+   Both resume together once there is enough buffered.
+10. When the host ends the session, the partner goes back to the home screen. Their downloaded (or partly downloaded) movie stays on their machine for next time.
+11. Voice chat runs inside the app over the same connection (headphones are needed, otherwise the movie sound from the speakers goes back into the mic).
+
+The two people are on **different networks** (different cities, different ISPs, mobile data or broadband). Hearth connects them directly.
+
+---
+
+## How it is built
+
+| Part | Choice | Why |
+|---|---|---|
+| App framework | **Tauri 2** (Rust core) + **React + TypeScript** (Vite) UI | Small installer, low RAM, Rust does networking and file work at native speed |
+| Peer-to-peer link | **iroh** (QUIC) | Dials a peer by public key, does NAT hole punching, uses IPv6 when available (Jio/Airtel give IPv6, which sidesteps carrier NAT), end-to-end encrypted, falls back to a relay only when a direct path is impossible |
+| 6-digit code | **pkarr** record on the **Mainline (BitTorrent) DHT** | The code deterministically derives a key; the host publishes its iroh endpoint ID under that key, the joiner resolves it. No server of ours is involved |
+| Who can join | Host approves every join request | A stranger who guesses a code still cannot get in |
+| Movie ID | **BLAKE3** of the whole file | Same file = same ID on both machines, so "already downloaded" is a simple lookup |
+| Integrity | BLAKE3 of every 1 MiB chunk, listed in the movie manifest | Each chunk is verified as it arrives; corrupt or tampered data is thrown away and re-requested |
+| Transfer | Hearth's own chunk protocol on QUIC streams | Lets the downloader fetch exactly the chunks the player needs next, then fill the rest in the background. Downloads resume across sessions |
+| Import | **ffmpeg** | Normalises every movie into a streaming-friendly MP4 (H.264 + AAC, moov at the front). Remux only when the codecs are already right (seconds), re-encode otherwise |
+| Player | HTML5 `<video>` inside the app, custom controls | Full control over play, pause, seek, buffering and the sync overlay |
+| Play while downloading | Local HTTP range server in the Rust core (`127.0.0.1`) | The player asks for byte ranges; the core serves them from disk or fetches those chunks from the host first |
+| Sync | Host is the clock | Every play/pause/seek goes through the host. Small drift is corrected by nudging playback speed, big drift by seeking |
+| Voice | Opus over the same QUIC connection (planned) | One connection to set up, voice gets priority over movie data |
+| Distribution | Installer `.exe` on GitHub Releases + Tauri updater | Partner downloads once, updates arrive automatically |
+
+### Shared buffering rules
+
+- Each side reports "seconds buffered ahead of the playhead" twice a second.
+- If anyone drops below **3 s**, the host pauses both players and shows the loading screen with the slow side's name and download %.
+- Playback resumes for both when everyone has at least **15 s** buffered. The gap stops it from flickering.
+- Drift under 0.5 s is fixed by playing at 0.95x / 1.05x for a moment. Bigger drift snaps to the host's position.
+
+### Network notes
+
+- Most home connections connect directly. When both sides are behind strict mobile NAT, iroh routes traffic through a relay (n0's public relays by default). It works but is slower; a self-hosted `iroh-relay` can be added later if needed.
+- Movies are kept around 5 Mbps so a normal home upload (10 Mbps+) can stream 1080p smoothly. Host upload speed is the real limit.
+
+---
+
+## UI
+
+Netflix-inspired dark cinema look, but with Hearth's own identity (no Netflix logo or font).
+
+- Background `#141414`, accent red `#E50914`, white text, **Inter** font.
+- **HEARTH** wordmark in red.
+- Screens:
+  1. **Welcome**: "What should we call you?"
+  2. **Home**: big **Host** and **Join** buttons.
+  3. **Room**: top bar with host and partner names and online dots, library as poster rows with Ready / Partial / Not downloaded tags, drag-and-drop to import.
+  4. **Player**: full screen, custom red controls, partner status, the shared loading overlay.
+
+---
+
+## Project layout
+
+```
+Hearth/
+  src/              React + TypeScript UI
+  src-tauri/        Rust core (Tauri app)
+    src/library.rs  import, movie IDs, manifests, partial downloads
+    src/net.rs      iroh endpoint, host/join, 6-digit code, chunk protocol
+    src/stream.rs   local HTTP range server used by the player
+    src/profile.rs  the user's name
+```
+
+App data (library, manifests, name) lives in `%APPDATA%/Hearth`. Set `HEARTH_DATA_DIR` to use another folder (handy for running two copies on one PC while testing).
+
+## Development
+
+Requirements: Node 20+, Rust (stable, MSVC), Visual Studio C++ build tools, WebView2 (ships with Windows 11), ffmpeg on `PATH` (`winget install Gyan.FFmpeg`).
+
+```
+npm install
+npm run tauri dev
+```
+
+Build the installer:
+
+```
+npm run tauri build
+```
+
+## Branches
+
+- `main`: stable versions only.
+- `develop`: integration branch; features land here once they work.
+- `feature/*`: one branch per feature, merged into `develop` when done. `develop` goes to `main` when it reaches a stable version.
+
+## Roadmap
+
+1. App shell, welcome screen, theme
+2. Library import (ffmpeg, BLAKE3 IDs, thumbnails)
+3. Host/join over iroh with 6-digit code and join approval
+4. Library sync and the "already have it" check
+5. Chunk downloader + local stream server (play while downloading)
+6. Custom player with synced play/pause/seek
+7. Shared buffering overlay
+8. Voice chat
+9. Installer, GitHub Releases, auto update
