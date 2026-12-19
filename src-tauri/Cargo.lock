@@ -1763,6 +1763,7 @@ dependencies = [
  "anyhow",
  "axum",
  "blake3",
+ "futures-util",
  "iroh",
  "pkarr",
  "rand 0.9.5",
