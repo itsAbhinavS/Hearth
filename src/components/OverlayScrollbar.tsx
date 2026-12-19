@@ -13,7 +13,14 @@ type Thumb = { top: number; height: number; scrollable: boolean };
  * The page itself keeps native scrolling (wheel, keys, touchpad); this only draws
  * the thumb and lets you drag it.
  */
-export default function OverlayScrollbar({ target }: { target: RefObject<HTMLElement | null> }) {
+/** Inset of the track from the edges of a scrolling panel (`inside` mode), in px. */
+const PANEL_GAP = 10;
+
+/**
+ * `inside`: the scroller is a panel, not the whole page, so the track follows the
+ * panel's box and sits just inside its right edge.
+ */
+export default function OverlayScrollbar({ target, inside = false }: { target: RefObject<HTMLElement | null>; inside?: boolean }) {
   const [thumb, setThumb] = useState<Thumb>({ top: 0, height: 0, scrollable: false });
   const [active, setActive] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -21,12 +28,17 @@ export default function OverlayScrollbar({ target }: { target: RefObject<HTMLEle
   const drag = useRef<{ y: number; scroll: number } | null>(null);
 
   const trackBounds = useCallback(() => {
+    const el = target.current;
+    if (inside) {
+      const r = el?.getBoundingClientRect();
+      if (!r) return { top: 0, height: 0, right: 10 };
+      return { top: r.top + PANEL_GAP, height: r.height - 2 * PANEL_GAP, right: window.innerWidth - r.right + 4 };
+    }
     const barH = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--bar-h")) || 64;
     const top = barH + TOP_GAP;
-    const el = target.current;
     const height = (el?.clientHeight ?? 0) - top - BOTTOM_GAP;
-    return { top, height };
-  }, [target]);
+    return { top, height, right: 10 };
+  }, [target, inside]);
 
   const update = useCallback(() => {
     const el = target.current;
@@ -65,11 +77,14 @@ export default function OverlayScrollbar({ target }: { target: RefObject<HTMLEle
       update();
     });
     mo.observe(el, { childList: true });
+    // A panel can move without changing size (the window resizes, people appear above it).
+    window.addEventListener("resize", update);
     update();
     return () => {
       el.removeEventListener("scroll", onScroll);
       ro.disconnect();
       mo.disconnect();
+      window.removeEventListener("resize", update);
       clearTimeout(idle.current);
     };
   }, [target, update, poke]);
@@ -106,9 +121,9 @@ export default function OverlayScrollbar({ target }: { target: RefObject<HTMLEle
   }
 
   if (!thumb.scrollable) return null;
-  const { top, height } = trackBounds();
+  const { top, height, right } = trackBounds();
   return (
-    <div className="overlay-scroll" style={{ top, height }} onClick={trackClick}>
+    <div className="overlay-scroll" style={{ top, height, right }} onClick={trackClick}>
       <div
         className={`overlay-thumb ${active ? "active" : ""} ${dragging ? "dragging" : ""}`}
         style={{ transform: `translateY(${thumb.top - top}px)`, height: thumb.height }}
