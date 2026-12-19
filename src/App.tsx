@@ -7,6 +7,7 @@ import { HostingModal, JoinModal, JoinRequestModal, Toast } from "./components/M
 import Player from "./screens/Player";
 import { Model, SyncController } from "./sync";
 import { VoiceController } from "./voice";
+import { Play } from "./icons";
 
 type Screen = "loading" | "welcome" | "home" | "room";
 type Modal = null | "hosting" | "join";
@@ -251,7 +252,7 @@ export default function App() {
           actions={
             <>
               <button className="btn red small" onClick={() => setPlaying(invite)}>
-                ▶ Watch together
+                <Play /> Watch together
               </button>
               <button className="btn ghost small" onClick={() => setDismissed(invite.id)}>
                 Not now

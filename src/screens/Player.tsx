@@ -3,6 +3,18 @@ import { api, MovieInfo } from "../api";
 import { Model, SyncController } from "../sync";
 import type { VoiceController } from "../voice";
 import VoiceButton from "../components/VoiceButton";
+import {
+  ArrowClockwise,
+  ArrowCounterClockwise,
+  ArrowLeft,
+  CornersIn,
+  CornersOut,
+  Pause,
+  Play,
+  SpeakerHigh,
+  SpeakerLow,
+  SpeakerX,
+} from "../icons";
 
 type Props = {
   movie: MovieInfo;
@@ -34,6 +46,20 @@ export default function Player({ movie, base, ctrl, voice, partnerName, partnerO
   const [needsClick, setNeedsClick] = useState(false);
   const [idle, setIdle] = useState(false);
   const [volume, setVolume] = useState(1);
+  const [lastVolume, setLastVolume] = useState(1);
+  const [fullscreen, setFullscreen] = useState(!!document.fullscreenElement);
+
+  useEffect(() => {
+    const f = () => setFullscreen(!!document.fullscreenElement);
+    document.addEventListener("fullscreenchange", f);
+    return () => document.removeEventListener("fullscreenchange", f);
+  }, []);
+
+  function changeVolume(v: number) {
+    setVolume(v);
+    if (v > 0) setLastVolume(v);
+    if (video.current) video.current.volume = v;
+  }
   const idleTimer = useRef<number>(0);
 
   const isMine = model.movieId === movie.id;
@@ -214,13 +240,15 @@ export default function Player({ movie, base, ctrl, voice, partnerName, partnerO
       )}
       {needsClick && (
         <div className="wait-overlay" onClick={() => video.current?.play().then(() => setNeedsClick(false))}>
-          <button className="btn red big">▶ Click to start</button>
+          <button className="btn red big">
+            <Play /> Click to start
+          </button>
         </div>
       )}
 
       <div className="player-top">
         <button className="icon-btn" onClick={close} title="Back">
-          ←
+          <ArrowLeft />
         </button>
         <div className="title">{movie.title}</div>
         {voice && partnerName && partnerOnline ? (
@@ -241,13 +269,18 @@ export default function Player({ movie, base, ctrl, voice, partnerName, partnerO
         </div>
         <div className="controls">
           <button className="icon-btn" onClick={togglePlay} title="Play / pause (Space)">
-            {model.playing ? "❚❚" : "▶"}
+            {model.playing ? <Pause /> : <Play />}
           </button>
-          <button className="icon-btn" style={{ fontSize: 18 }} onClick={() => ctrl.seek(Math.max(0, ctrl.target() - 10))} title="Back 10s">
-            ↺10
+          <button className="icon-btn skip" onClick={() => ctrl.seek(Math.max(0, ctrl.target() - 10))} title="Back 10s">
+            <ArrowCounterClockwise />
+            <span>10</span>
           </button>
-          <button className="icon-btn" style={{ fontSize: 18 }} onClick={() => ctrl.seek(ctrl.target() + 10)} title="Forward 10s">
-            10↻
+          <button className="icon-btn skip" onClick={() => ctrl.seek(ctrl.target() + 10)} title="Forward 10s">
+            <ArrowClockwise />
+            <span>10</span>
+          </button>
+          <button className="icon-btn" onClick={() => changeVolume(volume > 0 ? 0 : lastVolume)} title={volume > 0 ? "Mute" : "Unmute"}>
+            {volume === 0 ? <SpeakerX /> : volume < 0.5 ? <SpeakerLow /> : <SpeakerHigh />}
           </button>
           <input
             className="volume"
@@ -256,11 +289,7 @@ export default function Player({ movie, base, ctrl, voice, partnerName, partnerO
             max={1}
             step={0.05}
             value={volume}
-            onChange={(e) => {
-              const v = Number(e.target.value);
-              setVolume(v);
-              if (video.current) video.current.volume = v;
-            }}
+            onChange={(e) => changeVolume(Number(e.target.value))}
           />
           <span className="time">
             {fmt(shown)} / {fmt(dur)}
@@ -268,7 +297,7 @@ export default function Player({ movie, base, ctrl, voice, partnerName, partnerO
           <span className="spacer" />
           {progress < 1 && <span className="time">Downloaded {Math.floor(progress * 100)}%</span>}
           <button className="icon-btn" onClick={toggleFullscreen} title="Fullscreen (F)">
-            ⛶
+            {fullscreen ? <CornersIn /> : <CornersOut />}
           </button>
         </div>
       </div>

@@ -45,6 +45,7 @@ The two people are on **different networks** (different cities, different ISPs, 
 | Transfer | Hearth's own chunk protocol on QUIC streams | Lets the downloader fetch exactly the chunks the player needs next, then fill the rest in the background. Downloads resume across sessions |
 | Import | **ffmpeg** | Normalises every movie into a streaming-friendly MP4 (H.264 + AAC, moov at the front). Remux only when the codecs are already right (seconds), re-encode otherwise |
 | Player | HTML5 `<video>` inside the app, custom controls | Full control over play, pause, seek, buffering and the sync overlay |
+| Icons | [Phosphor Icons](https://github.com/phosphor-icons/homepage) (`@phosphor-icons/react`), **fill** weight only | MIT, free for commercial use, one consistent set. Rules in CLAUDE.md |
 | Play while downloading | Local HTTP range server in the Rust core (`127.0.0.1`) | The player asks for byte ranges; the core serves them from disk or fetches those chunks from the host first |
 | Sync | Host is the clock | Every play/pause/seek goes through the host. Small drift is corrected by nudging playback speed, big drift by seeking |
 | Voice | Mic captured in the WebView with Chromium echo cancellation, noise suppression and auto gain, Opus 32 kbps / 20 ms frames (WebCodecs), sent as **QUIC datagrams** on the same connection | Same voice processing as a Meet call (and it cancels the movie sound the app plays), no extra native libraries, and datagrams are never queued behind movie data or retransmitted late |

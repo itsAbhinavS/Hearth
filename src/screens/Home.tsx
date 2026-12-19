@@ -12,6 +12,8 @@ type Props = {
   onImported: () => void;
 };
 
+import { Broadcast, SignIn } from "../icons";
+
 export default function Home({ name, base, library, onHost, onJoin, onImported }: Props) {
   const latest = library.find((m) => m.hasThumb);
   return (
@@ -36,10 +38,10 @@ export default function Home({ name, base, library, onHost, onJoin, onImported }
           <p>Host a room from your own computer, or join your partner with their 6-digit code.</p>
           <div className="hero-actions">
             <button className="btn red big" onClick={onHost}>
-              ▶ Host
+              <Broadcast /> Host
             </button>
             <button className="btn grey big" onClick={onJoin}>
-              Join
+              <SignIn /> Join
             </button>
           </div>
         </div>

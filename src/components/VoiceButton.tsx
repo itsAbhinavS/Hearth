@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { VoiceController, VoiceState } from "../voice";
+import { Microphone, MicrophoneSlash, SpeakerHigh } from "../icons";
 
 /** Mic on/off with a live level ring, plus the partner's speaking glow. */
 export default function VoiceButton({ voice, partnerName }: { voice: VoiceController; partnerName: string | null }) {
@@ -18,7 +19,7 @@ export default function VoiceButton({ voice, partnerName }: { voice: VoiceContro
           title={s.partnerMicOn ? `${partnerName}'s mic is on` : `${partnerName}'s mic is off`}
           onClick={() => setShowVol((v) => !v)}
         >
-          {s.partnerMicOn ? "🔊" : "🔈"} {partnerName}
+          {s.partnerMicOn ? <SpeakerHigh /> : <MicrophoneSlash />} {partnerName}
           {showVol && (
             <input
               className="volume"
@@ -41,7 +42,7 @@ export default function VoiceButton({ voice, partnerName }: { voice: VoiceContro
         disabled={s.starting}
         title={s.micOn ? "Turn mic off" : "Turn mic on to talk"}
       >
-        {s.micOn ? "🎙️" : "🔇"}
+        {s.micOn ? <Microphone /> : <MicrophoneSlash />}
       </button>
     </span>
   );

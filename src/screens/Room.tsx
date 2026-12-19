@@ -4,6 +4,7 @@ import Logo from "../components/Logo";
 import MovieCard from "../components/MovieCard";
 import ImportZone from "../components/ImportZone";
 import VoiceButton from "../components/VoiceButton";
+import { SignOut } from "../icons";
 import type { VoiceController } from "../voice";
 
 export type Session = {
@@ -82,7 +83,7 @@ export default function Room({ me, session, voice, base, movies, onPick, onImpor
             <VoiceButton voice={voice} partnerName={isHost ? session.guestName : session.hostName} />
           )}
           <button className="btn ghost small" onClick={onLeave}>
-            {isHost ? "End room" : "Leave"}
+            <SignOut /> {isHost ? "End room" : "Leave"}
           </button>
         </div>
       </header>

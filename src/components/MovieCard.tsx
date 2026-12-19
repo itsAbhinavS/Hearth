@@ -1,4 +1,5 @@
 import type { MovieInfo } from "../api";
+import { Play } from "../icons";
 
 export function fmtSize(bytes: number) {
   if (bytes >= 1e9) return (bytes / 1e9).toFixed(1) + " GB";
@@ -33,7 +34,9 @@ export default function MovieCard({ movie, base, onClick }: Props) {
       ) : (
         <div className="poster-fallback">{movie.title}</div>
       )}
-      <div className="play-hint">▶</div>
+      <div className="play-hint">
+        <Play />
+      </div>
       <div className="card-info">
         <div className="card-title">{movie.title}</div>
         <div className="card-meta">
