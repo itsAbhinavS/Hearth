@@ -92,6 +92,26 @@ Hearth/
 
 App data (library, manifests, name) lives in `%APPDATA%/Hearth`. Set `HEARTH_DATA_DIR` to use another folder (handy for running two copies on one PC while testing).
 
+## Installing
+
+1. Download `Hearth_<version>_x64-setup.exe` and run it. It installs for the current user only, so no admin rights are needed.
+2. Windows shows **"Windows protected your PC"** because the installer isn't code-signed yet. Click **More info → Run anyway** (once).
+3. First launch: Hearth asks for your name.
+4. **Host only:** the first time you add a movie, Hearth offers **Install ffmpeg** (free, one click, uses winget). The partner never needs it.
+5. The first time you host, Windows Firewall may ask to allow Hearth on the network. Allow it, otherwise your partner can't connect directly.
+6. The first time you turn the mic on, Hearth asks for microphone permission.
+
+ffmpeg isn't bundled: the full build is ~230 MB per program, and only the host needs it, so bundling it would make the partner's download ~20x bigger for nothing.
+
+### Building the installer
+
+```
+npm install
+npm run tauri build
+```
+
+Output: `src-tauri/target/release/bundle/nsis/Hearth_<version>_x64-setup.exe`
+
 ## Development
 
 Requirements: Node 20+, Rust (stable, MSVC), Visual Studio C++ build tools, WebView2 (ships with Windows 11), ffmpeg on `PATH` (`winget install Gyan.FFmpeg`).
@@ -152,5 +172,5 @@ Not done yet:
 
 1. Posters for movies the partner hasn't downloaded yet
 2. Subtitles
-3. Installer on GitHub Releases + auto update
+3. Publish the installer on GitHub Releases + auto update
 4. Remember a trusted partner so the code isn't needed every time

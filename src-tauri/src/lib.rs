@@ -76,6 +76,16 @@ async fn library_import(state: State<'_>, path: String) -> CmdResult<MovieInfo> 
 }
 
 #[tauri::command]
+fn ffmpeg_status() -> bool {
+    media::ffmpeg_available()
+}
+
+#[tauri::command]
+async fn ffmpeg_install() -> CmdResult<()> {
+    media::install_ffmpeg().await.map_err(err)
+}
+
+#[tauri::command]
 async fn host_start(state: State<'_>) -> CmdResult<String> {
     state.net.host(state.profile.display_name()).await.map_err(err)
 }
@@ -170,6 +180,8 @@ pub fn run() {
             stream_base,
             library_list,
             library_import,
+            ffmpeg_status,
+            ffmpeg_install,
             host_start,
             host_answer,
             join_session,
