@@ -25,7 +25,6 @@ export default function Welcome({ onDone }: { onDone: (name: string) => Promise<
       <form className="welcome-card" onSubmit={submit}>
         <Logo size={44} />
         <h1>What should we call you?</h1>
-        <p className="muted">Your partner will see this name when you watch together.</p>
         <input
           autoFocus
           className="input big"
