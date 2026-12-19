@@ -256,6 +256,7 @@ impl Net {
                     let lib = lib.clone();
                     let id = id.clone();
                     let data = tokio::task::spawn_blocking(move || lib.read_chunk(&id, i)).await??;
+                    throttle(data.len()).await;
                     write_frame(&mut send, &data).await?;
                 }
             }
@@ -611,6 +612,25 @@ async fn write_json<T: Serialize>(send: &mut SendStream, v: &T) -> Result<()> {
 
 async fn read_json<T: for<'de> Deserialize<'de>>(recv: &mut RecvStream) -> Result<T> {
     Ok(serde_json::from_slice(&read_frame(recv).await?)?)
+}
+
+/// Dev only: HEARTH_THROTTLE_KBPS=600 makes the host upload slowly, so the
+/// "still loading" screen can be tried with both copies on one PC.
+async fn throttle(bytes: usize) {
+    static LIMIT: std::sync::OnceLock<Option<f64>> = std::sync::OnceLock::new();
+    static NEXT: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+    let Some(kbps) = *LIMIT.get_or_init(|| std::env::var("HEARTH_THROTTLE_KBPS").ok().and_then(|v| v.parse().ok())) else {
+        return;
+    };
+    let wait = {
+        let mut next = NEXT.lock().unwrap();
+        let now = std::time::Instant::now();
+        let start = next.unwrap_or(now).max(now);
+        let end = start + Duration::from_secs_f64(bytes as f64 / 1024.0 / kbps);
+        *next = Some(end);
+        end - now
+    };
+    tokio::time::sleep(wait).await;
 }
 
 fn now_ms() -> u64 {

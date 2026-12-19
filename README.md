@@ -107,20 +107,50 @@ Build the installer:
 npm run tauri build
 ```
 
+### Testing on one PC
+
+Run two copies with separate data folders (one hosts, one joins):
+
+```
+npx tauri build --debug --no-bundle
+HEARTH_DATA_DIR=./.hearth-data-a  src-tauri/target/debug/hearth.exe
+HEARTH_DATA_DIR=./.hearth-data-b  src-tauri/target/debug/hearth.exe
+```
+
+On one PC the download is instant, so the "still loading" screen never shows. Start the host copy with `HEARTH_THROTTLE_KBPS=450` to limit its upload and see the shared loading / resume behaviour.
+
+Automated tests (need ffmpeg and a sample video):
+
+```
+cd src-tauri
+HEARTH_TEST_VIDEOS="C:/videos/sample.mkv" cargo test -- --nocapture
+```
+
+- `tests/import.rs`: import, movie ID, same file gives the same ID, library survives a restart.
+- `tests/session.rs`: real end-to-end run over the internet: code published on the DHT, partner resolves it, iroh connection, join approval, library exchange, seeking into an undownloaded part, full download, byte-identical copy, "host ended the session".
+
 ## Branches
 
 - `main`: stable versions only.
 - `develop`: integration branch; features land here once they work.
 - `feature/*`: one branch per feature, merged into `develop` when done. `develop` goes to `main` when it reaches a stable version.
 
-## Roadmap
+## Status (prototype)
 
-1. App shell, welcome screen, theme
-2. Library import (ffmpeg, BLAKE3 IDs, thumbnails)
-3. Host/join over iroh with 6-digit code and join approval
-4. Library sync and the "already have it" check
-5. Chunk downloader + local stream server (play while downloading)
-6. Custom player with synced play/pause/seek
-7. Shared buffering overlay
-8. Voice chat
-9. Installer, GitHub Releases, auto update
+Working:
+
+- Name screen, Netflix-style home, library with posters and Ready / Partial / Not downloaded tags
+- Import by drag and drop or file picker, ffmpeg conversion (remux when possible, GPU encode otherwise), BLAKE3 movie ID
+- Host with a 6-digit code (Mainline DHT), join, host approval, online / offline status, "host ended the session"
+- Same movie ID on the partner's side = no download again, partial downloads resume
+- Play while downloading (playhead first, background fill, every chunk verified)
+- "<name> started <movie>. Watch together?" prompt
+- Synced play / pause / seek from either side, drift correction, shared loading screen with name and %, "Start without <name>" for the host
+
+Not done yet:
+
+1. Voice chat (Opus over the same connection)
+2. Posters for movies the partner hasn't downloaded yet
+3. Subtitles
+4. Installer on GitHub Releases + auto update
+5. Remember a trusted partner so the code isn't needed every time

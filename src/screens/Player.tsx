@@ -1,0 +1,272 @@
+import { useEffect, useRef, useState } from "react";
+import { api, MovieInfo } from "../api";
+import { Model, SyncController } from "../sync";
+
+type Props = {
+  movie: MovieInfo;
+  base: string;
+  ctrl: SyncController;
+  partnerName: string | null;
+  partnerOnline: boolean;
+  hostName: string;
+  onClose: () => void;
+};
+
+function fmt(t: number) {
+  if (!isFinite(t) || t < 0) t = 0;
+  const h = Math.floor(t / 3600);
+  const m = Math.floor((t % 3600) / 60);
+  const s = Math.floor(t % 60);
+  const mm = String(m).padStart(h ? 2 : 1, "0");
+  return (h ? `${h}:` : "") + `${mm}:${String(s).padStart(2, "0")}`;
+}
+
+export default function Player({ movie, base, ctrl, partnerName, partnerOnline, hostName, onClose }: Props) {
+  const video = useRef<HTMLVideoElement>(null);
+  const [model, setModel] = useState<Model>(ctrl.model);
+  const [time, setTime] = useState(0);
+  const [duration, setDuration] = useState(movie.duration);
+  const [progress, setProgress] = useState(movie.status === "ready" ? 1 : movie.progress);
+  const [stalled, setStalled] = useState(true);
+  const [needsClick, setNeedsClick] = useState(false);
+  const [idle, setIdle] = useState(false);
+  const [volume, setVolume] = useState(1);
+  const idleTimer = useRef<number>(0);
+
+  const isMine = model.movieId === movie.id;
+  const running = isMine && model.playing && !model.waiting;
+
+  useEffect(() => ctrl.subscribe(setModel), [ctrl]);
+
+  // Tell the host we're here, and how much is ready ahead of us.
+  useEffect(() => {
+    let alive = true;
+    const report = async () => {
+      const v = video.current;
+      const pos = v ? v.currentTime : 0;
+      let ahead = 0;
+      let prog = 0;
+      try {
+        const b = await api.bufferStatus(movie.id, pos);
+        ahead = b.ahead;
+        prog = b.progress;
+      } catch {
+        /* not in the library yet */
+      }
+      if (v) {
+        for (let i = 0; i < v.buffered.length; i++) {
+          if (v.buffered.start(i) <= pos + 0.5 && v.buffered.end(i) > pos) ahead = Math.max(ahead, v.buffered.end(i) - pos);
+        }
+      }
+      if (!alive) return;
+      setProgress(prog);
+      ctrl.setLocal({ inPlayer: true, movieId: movie.id, ahead, progress: prog });
+    };
+    report();
+    const t = window.setInterval(report, 500);
+    return () => {
+      alive = false;
+      clearInterval(t);
+      ctrl.setLocal({ inPlayer: false, movieId: null, ahead: 0, progress: 0 });
+    };
+  }, [ctrl, movie.id]);
+
+  // Follow the shared clock.
+  useEffect(() => {
+    const t = window.setInterval(() => {
+      const v = video.current;
+      if (!v || ctrl.model.movieId !== movie.id) return;
+      const m = ctrl.model;
+      const target = ctrl.target();
+      const shouldRun = m.playing && !m.waiting;
+      if (!shouldRun) {
+        if (!v.paused) v.pause();
+        v.playbackRate = 1;
+        if (Math.abs(v.currentTime - target) > 0.35) v.currentTime = target;
+      } else {
+        const drift = v.currentTime - target;
+        if (Math.abs(drift) > 1) {
+          v.currentTime = target;
+        } else {
+          // Small drift: catch up by playing a touch faster or slower.
+          v.playbackRate = drift > 0.08 ? 0.95 : drift < -0.08 ? 1.05 : 1;
+        }
+        if (v.paused) {
+          v.play().then(
+            () => setNeedsClick(false),
+            (e) => e?.name === "NotAllowedError" && setNeedsClick(true),
+          );
+        }
+      }
+      setTime(v.currentTime);
+    }, 250);
+    return () => clearInterval(t);
+  }, [ctrl, movie.id]);
+
+  // Hide the controls when the mouse rests.
+  function poke() {
+    setIdle(false);
+    clearTimeout(idleTimer.current);
+    idleTimer.current = window.setTimeout(() => setIdle(true), 2500);
+  }
+
+  useEffect(() => {
+    poke();
+    const key = (e: KeyboardEvent) => {
+      if (e.code === "Space") {
+        e.preventDefault();
+        togglePlay();
+      } else if (e.code === "ArrowRight") ctrl.seek(ctrl.target() + 10);
+      else if (e.code === "ArrowLeft") ctrl.seek(Math.max(0, ctrl.target() - 10));
+      else if (e.code === "KeyF") toggleFullscreen();
+      else if (e.code === "Escape" && !document.fullscreenElement) close();
+      poke();
+    };
+    window.addEventListener("keydown", key);
+    return () => {
+      window.removeEventListener("keydown", key);
+      clearTimeout(idleTimer.current);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  function togglePlay() {
+    if (ctrl.model.playing) ctrl.pause();
+    else ctrl.play();
+  }
+
+  function toggleFullscreen() {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else document.documentElement.requestFullscreen();
+  }
+
+  function close() {
+    if (document.fullscreenElement) document.exitFullscreen();
+    onClose();
+  }
+
+  function seekClick(e: React.MouseEvent<HTMLDivElement>) {
+    const r = e.currentTarget.getBoundingClientRect();
+    const frac = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+    ctrl.seek(frac * (duration || movie.duration));
+  }
+
+  const dur = duration || movie.duration || 1;
+  const shown = isMine ? (running ? time : ctrl.target()) : 0;
+  const pct = Math.floor((model.waitPct || 0) * 100);
+
+  let wait: { msg: string; sub: string; pct?: number; solo?: boolean } | null = null;
+  if (!isMine) {
+    wait = { msg: "Opening the movie…", sub: "" };
+  } else if (model.waiting && model.waitReason === "loading") {
+    wait =
+      model.waitName === ctrl.me
+        ? { msg: `Loading from ${hostName}'s device…`, sub: "Please wait, you'll both start together.", pct }
+        : { msg: `${model.waitName} is still loading…`, sub: "Please wait patiently, it'll start for both of you.", pct };
+  } else if (model.waiting && model.waitReason === "absent" && model.waitName !== ctrl.me) {
+    wait = {
+      msg: `Waiting for ${model.waitName} to open the movie…`,
+      sub: `${model.waitName} will get a "Watch together?" prompt.`,
+      solo: ctrl.role === "host",
+    };
+  }
+
+  return (
+    <div className={`player ${idle && !wait ? "idle" : ""}`} onMouseMove={poke} onClick={poke}>
+      <video
+        ref={video}
+        src={`${base}/movie/${movie.id}`}
+        preload="auto"
+        onLoadedMetadata={(e) => setDuration(e.currentTarget.duration)}
+        onWaiting={() => setStalled(true)}
+        onPlaying={() => setStalled(false)}
+        onCanPlay={() => setStalled(false)}
+        onDoubleClick={toggleFullscreen}
+        onClick={togglePlay}
+      />
+
+      {wait && (
+        <div className="wait-overlay">
+          <div className="wait-box">
+            {wait.pct !== undefined ? <div className="pct">{wait.pct}%</div> : <div className="spinner" />}
+            <div className="msg">{wait.msg}</div>
+            {wait.sub && <div className="sub">{wait.sub}</div>}
+            {wait.pct !== undefined && (
+              <div className="progress">
+                <div style={{ width: `${wait.pct}%` }} />
+              </div>
+            )}
+            {wait.solo && (
+              <button className="btn grey small" onClick={() => ctrl.continueSolo()}>
+                Start without {model.waitName}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+      {!wait && running && stalled && (
+        <div className="wait-overlay" style={{ background: "transparent" }}>
+          <div className="spinner" />
+        </div>
+      )}
+      {needsClick && (
+        <div className="wait-overlay" onClick={() => video.current?.play().then(() => setNeedsClick(false))}>
+          <button className="btn red big">▶ Click to start</button>
+        </div>
+      )}
+
+      <div className="player-top">
+        <button className="icon-btn" onClick={close} title="Back">
+          ←
+        </button>
+        <div className="title">{movie.title}</div>
+        {partnerName && (
+          <span className="partner-pill">
+            <span className={`d ${partnerOnline ? "on" : ""}`} />
+            {partnerName} {partnerOnline ? "" : "(offline)"}
+          </span>
+        )}
+      </div>
+
+      <div className="player-bottom">
+        <div className="seek" onClick={seekClick}>
+          <div className="loaded" style={{ width: `${progress * 100}%` }} />
+          <div className="played" style={{ width: `${(shown / dur) * 100}%` }} />
+          <div className="knob" style={{ left: `${(shown / dur) * 100}%` }} />
+        </div>
+        <div className="controls">
+          <button className="icon-btn" onClick={togglePlay} title="Play / pause (Space)">
+            {model.playing ? "❚❚" : "▶"}
+          </button>
+          <button className="icon-btn" style={{ fontSize: 18 }} onClick={() => ctrl.seek(Math.max(0, ctrl.target() - 10))} title="Back 10s">
+            ↺10
+          </button>
+          <button className="icon-btn" style={{ fontSize: 18 }} onClick={() => ctrl.seek(ctrl.target() + 10)} title="Forward 10s">
+            10↻
+          </button>
+          <input
+            className="volume"
+            type="range"
+            min={0}
+            max={1}
+            step={0.05}
+            value={volume}
+            onChange={(e) => {
+              const v = Number(e.target.value);
+              setVolume(v);
+              if (video.current) video.current.volume = v;
+            }}
+          />
+          <span className="time">
+            {fmt(shown)} / {fmt(dur)}
+          </span>
+          <span className="spacer" />
+          {progress < 1 && <span className="time">Downloaded {Math.floor(progress * 100)}%</span>}
+          <button className="icon-btn" onClick={toggleFullscreen} title="Fullscreen (F)">
+            ⛶
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
