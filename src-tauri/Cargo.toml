@@ -1,0 +1,36 @@
+[package]
+name = "hearth"
+version = "0.1.0"
+description = "Watch movies together, peer to peer"
+authors = ["Abhinav Satheesh"]
+edition = "2021"
+
+[lib]
+name = "hearth_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+anyhow = "1"
+blake3 = "1"
+iroh = "1"
+pkarr = "9"
+axum = "0.8"
+rand = "0.9"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
