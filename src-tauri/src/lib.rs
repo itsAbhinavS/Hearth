@@ -1,23 +1,30 @@
 pub mod library;
 pub mod media;
+pub mod net;
 pub mod profile;
+pub mod rendezvous;
+pub mod stream;
 
 use std::{path::PathBuf, sync::Arc};
 
 use library::{Library, MovieInfo};
+use net::{JoinInfo, Net};
 use profile::ProfileStore;
-use serde_json::json;
+use serde_json::{json, Value};
 use tauri::{Emitter, Manager};
 
 /// Sends an event to the UI.
-pub type Emit = Arc<dyn Fn(&str, serde_json::Value) + Send + Sync>;
+pub type Emit = Arc<dyn Fn(&str, Value) + Send + Sync>;
 
 pub struct AppState {
     pub profile: ProfileStore,
     pub library: Arc<Library>,
+    pub net: Arc<Net>,
+    pub stream_port: u16,
     pub emit: Emit,
 }
 
+type State<'a> = tauri::State<'a, Arc<AppState>>;
 type CmdResult<T> = Result<T, String>;
 
 fn err(e: impl std::fmt::Display) -> String {
@@ -36,29 +43,81 @@ fn data_dir(app: &tauri::App) -> PathBuf {
 }
 
 #[tauri::command]
-fn get_profile(state: tauri::State<Arc<AppState>>) -> Option<String> {
+fn get_profile(state: State) -> Option<String> {
     state.profile.name()
 }
 
 #[tauri::command]
-fn set_profile(state: tauri::State<Arc<AppState>>, name: String) -> CmdResult<()> {
+fn set_profile(state: State, name: String) -> CmdResult<()> {
     state.profile.set_name(&name).map_err(err)
 }
 
 #[tauri::command]
-fn library_list(state: tauri::State<Arc<AppState>>) -> Vec<MovieInfo> {
+fn stream_base(state: State) -> String {
+    format!("http://127.0.0.1:{}", state.stream_port)
+}
+
+#[tauri::command]
+fn library_list(state: State) -> Vec<MovieInfo> {
     state.library.list()
 }
 
 #[tauri::command]
-async fn library_import(state: tauri::State<'_, Arc<AppState>>, path: String) -> CmdResult<MovieInfo> {
+async fn library_import(state: State<'_>, path: String) -> CmdResult<MovieInfo> {
     let emit = state.emit.clone();
     let src = PathBuf::from(&path);
     let title = src.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
     let progress: library::ProgressFn = Arc::new(move |stage: &str, p: f64| {
         emit("import-progress", json!({ "path": path, "title": title, "stage": stage, "progress": p }));
     });
-    state.library.import(src, progress).await.map_err(err)
+    let info = state.library.import(src, progress).await.map_err(err)?;
+    state.net.library_changed().await;
+    Ok(info)
+}
+
+#[tauri::command]
+async fn host_start(state: State<'_>) -> CmdResult<String> {
+    state.net.host(state.profile.display_name()).await.map_err(err)
+}
+
+#[tauri::command]
+fn host_answer(state: State, accept: bool) {
+    state.net.answer_join(accept);
+}
+
+#[tauri::command]
+async fn join_session(state: State<'_>, code: String) -> CmdResult<JoinInfo> {
+    state.net.join(&code, state.profile.display_name()).await.map_err(err)
+}
+
+#[tauri::command]
+async fn leave_session(state: State<'_>) -> CmdResult<()> {
+    state.net.leave().await;
+    Ok(())
+}
+
+#[tauri::command]
+async fn remote_library(state: State<'_>) -> CmdResult<Vec<MovieInfo>> {
+    Ok(state.net.remote_library().await)
+}
+
+#[tauri::command]
+async fn download_start(state: State<'_>, id: String) -> CmdResult<()> {
+    state.net.ensure_download(&id).await.map_err(err)
+}
+
+/// How much of the movie is ready ahead of `position` (seconds) and overall progress.
+#[tauri::command]
+fn buffer_status(state: State, id: String, position: f64) -> Value {
+    match state.library.downloaded_ahead(&id, position) {
+        Some((ahead, progress)) => json!({ "ahead": if ahead.is_finite() { ahead } else { 1e9 }, "progress": progress }),
+        None => json!({ "ahead": 0.0, "progress": 0.0 }),
+    }
+}
+
+#[tauri::command]
+async fn send_sync(state: State<'_>, data: Value) -> CmdResult<()> {
+    state.net.send_sync(data).await.map_err(err)
 }
 
 pub fn run() {
@@ -78,15 +137,42 @@ pub fn run() {
             let emit: Emit = Arc::new(move |event, payload| {
                 let _ = handle.emit(event, payload);
             });
-            let state = Arc::new(AppState {
+            let library = Library::open(&dir)?;
+            let (net, stream_port) = tauri::async_runtime::block_on(async {
+                let net = Net::new(library.clone(), emit.clone())?;
+                let port = stream::start(library.clone(), net.clone()).await?;
+                anyhow::Ok((net, port))
+            })?;
+            app.manage(Arc::new(AppState {
                 profile: ProfileStore::open(&dir),
-                library: Library::open(&dir)?,
+                library,
+                net,
+                stream_port,
                 emit,
-            });
-            app.manage(state);
+            }));
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![get_profile, set_profile, library_list, library_import])
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::Destroyed = event {
+                let state = window.state::<Arc<AppState>>().inner().clone();
+                tauri::async_runtime::block_on(state.net.leave());
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            get_profile,
+            set_profile,
+            stream_base,
+            library_list,
+            library_import,
+            host_start,
+            host_answer,
+            join_session,
+            leave_session,
+            remote_library,
+            download_start,
+            buffer_status,
+            send_sync
+        ])
         .run(tauri::generate_context!())
         .expect("error while running Hearth");
 }

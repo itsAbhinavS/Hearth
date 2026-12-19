@@ -11,12 +11,22 @@ export type MovieInfo = {
   hasThumb: boolean;
 };
 
+export type BufferStatus = { ahead: number; progress: number };
+
 export const api = {
   getProfile: () => invoke<string | null>("get_profile"),
   setProfile: (name: string) => invoke<void>("set_profile", { name }),
   streamBase: () => invoke<string>("stream_base"),
   library: () => invoke<MovieInfo[]>("library_list"),
   importMovie: (path: string) => invoke<MovieInfo>("library_import", { path }),
+  hostStart: () => invoke<string>("host_start"),
+  hostAnswer: (accept: boolean) => invoke<void>("host_answer", { accept }),
+  join: (code: string) => invoke<{ hostName: string }>("join_session", { code }),
+  leave: () => invoke<void>("leave_session"),
+  remoteLibrary: () => invoke<MovieInfo[]>("remote_library"),
+  download: (id: string) => invoke<void>("download_start", { id }),
+  bufferStatus: (id: string, position: number) => invoke<BufferStatus>("buffer_status", { id, position }),
+  sendSync: (data: unknown) => invoke<void>("send_sync", { data }),
 };
 
 export function on<T>(event: string, cb: (payload: T) => void): Promise<UnlistenFn> {

@@ -1,0 +1,115 @@
+import { useState } from "react";
+import type { MovieInfo } from "../api";
+import Logo from "../components/Logo";
+import MovieCard from "../components/MovieCard";
+import ImportZone from "../components/ImportZone";
+
+export type Session = {
+  role: "host" | "guest";
+  code?: string;
+  hostName: string;
+  guestName: string | null;
+  partnerOnline: boolean;
+};
+
+type Props = {
+  me: string;
+  session: Session;
+  base: string;
+  movies: MovieInfo[];
+  onPick: (m: MovieInfo) => void;
+  onImported: () => void;
+  onLeave: () => void;
+};
+
+function Person({ name, role, online, color }: { name: string; role: string; online: boolean; color?: string }) {
+  return (
+    <span className="person">
+      <span className={`avatar ${color ?? ""}`}>
+        {name.charAt(0).toUpperCase()}
+        <span className={`dot ${online ? "on" : ""}`} />
+      </span>
+      <span>
+        {name}
+        <br />
+        <span className="role">{role}</span>
+      </span>
+    </span>
+  );
+}
+
+export default function Room({ me, session, base, movies, onPick, onImported, onLeave }: Props) {
+  const [copied, setCopied] = useState(false);
+  const isHost = session.role === "host";
+  const hero = movies.find((m) => m.hasThumb);
+
+  function copy() {
+    if (!session.code) return;
+    navigator.clipboard.writeText(session.code);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  }
+
+  return (
+    <div className="room">
+      <header className="topbar">
+        <div className="topbar-left">
+          <Logo />
+          {isHost && session.code && (
+            <span className="code-chip" onClick={copy} style={{ cursor: "pointer" }} title="Click to copy">
+              Room code <b>{session.code}</b> {copied ? "Copied" : ""}
+            </span>
+          )}
+        </div>
+        <div className="topbar-right">
+          <Person name={session.hostName} role={isHost ? "Host · you" : "Host"} online={isHost || session.partnerOnline} />
+          {session.guestName ? (
+            <Person
+              name={session.guestName}
+              role={isHost ? "Partner" : "You"}
+              online={isHost ? session.partnerOnline : true}
+              color="blue"
+            />
+          ) : (
+            <span className="muted" style={{ fontSize: 13 }}>
+              Waiting for your partner…
+            </span>
+          )}
+          <button className="btn ghost small" onClick={onLeave}>
+            {isHost ? "End room" : "Leave"}
+          </button>
+        </div>
+      </header>
+
+      <section
+        className={`hero ${hero && base ? "has-image" : ""}`}
+        style={{ height: "52vh", ...(hero && base ? { backgroundImage: `url(${base}/thumb/${hero.id})` } : {}) }}
+      >
+        <div className="hero-shade" />
+        <div className="hero-content">
+          <h1 style={{ fontSize: 44 }}>
+            {isHost ? `Hi ${me}, your room is open.` : `You're in ${session.hostName}'s room.`}
+          </h1>
+          <p>
+            {isHost
+              ? session.guestName
+                ? `${session.guestName} can see your movies. Pick one to watch together.`
+                : `Send the code ${session.code} to your partner.`
+              : "Pick a movie. It plays while it downloads, and stays on your computer for next time."}
+          </p>
+        </div>
+      </section>
+
+      <div className="rows">
+        <h2 className="row-title">{isHost ? "Our movies" : `${session.hostName}'s movies`}</h2>
+        <div className="row">
+          {isHost && <ImportZone onImported={onImported} />}
+          {movies.map((m) => (
+            <MovieCard key={m.id} movie={m} base={base} onClick={() => onPick(m)} />
+          ))}
+        </div>
+        {!isHost && movies.length === 0 && <p className="empty">{session.hostName} hasn't added any movies yet.</p>}
+      </div>
+    </div>
+  );
+}
