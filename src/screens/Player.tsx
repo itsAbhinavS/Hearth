@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { api, MovieInfo } from "../api";
 import { Model, SyncController } from "../sync";
+import type { VoiceController } from "../voice";
+import VoiceButton from "../components/VoiceButton";
 
 type Props = {
   movie: MovieInfo;
   base: string;
   ctrl: SyncController;
+  voice: VoiceController | null;
   partnerName: string | null;
   partnerOnline: boolean;
   hostName: string;
@@ -21,7 +24,7 @@ function fmt(t: number) {
   return (h ? `${h}:` : "") + `${mm}:${String(s).padStart(2, "0")}`;
 }
 
-export default function Player({ movie, base, ctrl, partnerName, partnerOnline, hostName, onClose }: Props) {
+export default function Player({ movie, base, ctrl, voice, partnerName, partnerOnline, hostName, onClose }: Props) {
   const video = useRef<HTMLVideoElement>(null);
   const [model, setModel] = useState<Model>(ctrl.model);
   const [time, setTime] = useState(0);
@@ -220,7 +223,9 @@ export default function Player({ movie, base, ctrl, partnerName, partnerOnline, 
           ←
         </button>
         <div className="title">{movie.title}</div>
-        {partnerName && (
+        {voice && partnerName && partnerOnline ? (
+          <VoiceButton voice={voice} partnerName={partnerName} />
+        ) : partnerName && (
           <span className="partner-pill">
             <span className={`d ${partnerOnline ? "on" : ""}`} />
             {partnerName} {partnerOnline ? "" : "(offline)"}

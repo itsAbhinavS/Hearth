@@ -27,6 +27,7 @@ export const api = {
   download: (id: string) => invoke<void>("download_start", { id }),
   bufferStatus: (id: string, position: number) => invoke<BufferStatus>("buffer_status", { id, position }),
   sendSync: (data: unknown) => invoke<void>("send_sync", { data }),
+  voiceSend: (frame: number[]) => invoke<void>("voice_send", { frame }),
 };
 
 export function on<T>(event: string, cb: (payload: T) => void): Promise<UnlistenFn> {
