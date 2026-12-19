@@ -4,9 +4,15 @@
 //! is the control stream (hello, library, sync messages). Every other stream the
 //! partner opens is a single request (manifest, chunks, poster) answered by the host.
 //! QUIC streams don't block each other, so chunk downloads never delay sync messages.
+//!
+//! The endpoint lives as long as the app and always has the same EndpointId (see
+//! partners.rs). Besides sessions it answers a tiny presence protocol, only for
+//! trusted partners, so each app can show whether the other is online or hosting.
 
 use std::{
     collections::{HashMap, HashSet},
+    path::Path,
+    str::FromStr,
     sync::{
         atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
         Arc, Mutex,
@@ -18,7 +24,7 @@ use anyhow::{bail, Context, Result};
 use bytes::Bytes;
 use iroh::{
     endpoint::{presets, Connection, RecvStream, SendStream},
-    Endpoint,
+    Endpoint, EndpointId,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -26,10 +32,12 @@ use tokio::sync::{mpsc, oneshot};
 
 use crate::{
     library::{Library, Manifest, MovieInfo, MovieSummary},
+    partners::{self, Partner, Partners},
     rendezvous, Emit,
 };
 
 pub const ALPN: &[u8] = b"hearth/1";
+pub const PRESENCE_ALPN: &[u8] = b"hearth/presence/1";
 const PROTOCOL_VERSION: u32 = 1;
 const MAX_FRAME: usize = 64 << 20;
 const WORKERS: usize = 4;
@@ -39,7 +47,13 @@ const BATCH: u32 = 4;
 #[serde(tag = "t", rename_all = "camelCase")]
 enum Ctrl {
     Hello { name: String, version: u32 },
-    Welcome { host_name: String, library: Vec<MovieSummary> },
+    Welcome {
+        host_name: String,
+        library: Vec<MovieSummary>,
+        /// The host remembered this partner, so they can come back without a code.
+        #[serde(default)]
+        trusted: bool,
+    },
     Rejected { reason: String },
     Library { library: Vec<MovieSummary> },
     Sync { data: Value },
@@ -55,6 +69,26 @@ enum Req {
     Thumb { id: String },
 }
 
+/// Exchanged both ways on a presence connection.
+#[derive(Serialize, Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
+struct Presence {
+    name: String,
+    hosting: bool,
+    /// Already in a session with someone.
+    busy: bool,
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct PartnerStatus {
+    pub id: String,
+    pub name: String,
+    pub online: bool,
+    pub hosting: bool,
+    pub busy: bool,
+}
+
 struct Peer {
     conn: Connection,
     tx: mpsc::UnboundedSender<Ctrl>,
@@ -62,8 +96,8 @@ struct Peer {
 
 enum Session {
     Idle,
-    Hosting { endpoint: Endpoint, code: String, peer: Option<Peer> },
-    Guest { endpoint: Endpoint, peer: Peer, remote: Vec<MovieSummary> },
+    Hosting { code: String, my_name: String, peer: Option<Peer> },
+    Guest { peer: Peer, remote: Vec<MovieSummary> },
 }
 
 struct Download {
@@ -76,86 +110,124 @@ struct Download {
 pub struct Net {
     library: Arc<Library>,
     emit: Emit,
+    endpoint: Endpoint,
+    partners: Partners,
+    my_name: Mutex<String>,
     pkarr: pkarr::Client,
     session: tokio::sync::Mutex<Session>,
     /// Bumped whenever a session starts or ends, so stale tasks know to quit.
     epoch: AtomicU64,
-    pending_join: Mutex<Option<oneshot::Sender<bool>>>,
+    /// (let them in, remember them)
+    pending_join: Mutex<Option<oneshot::Sender<(bool, bool)>>>,
     downloads: Mutex<HashMap<String, Arc<Download>>>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct JoinInfo {
     pub host_name: String,
 }
 
 impl Net {
-    pub fn new(library: Arc<Library>, emit: Emit) -> Result<Arc<Self>> {
-        Ok(Arc::new(Self {
+    pub async fn new(library: Arc<Library>, emit: Emit, dir: &Path) -> Result<Arc<Self>> {
+        let endpoint = Endpoint::builder(presets::N0)
+            .secret_key(partners::identity(dir)?)
+            .alpns(vec![ALPN.to_vec(), PRESENCE_ALPN.to_vec()])
+            .bind()
+            .await
+            .context("couldn't open the network socket")?;
+        tracing::info!("this device is {}", endpoint.id());
+        let net = Arc::new(Self {
             library,
             emit,
+            endpoint: endpoint.clone(),
+            partners: Partners::open(dir),
+            my_name: Mutex::new("Someone".into()),
             // Built at startup so the DHT is already warm when someone hosts.
             pkarr: rendezvous::new_client()?,
             session: tokio::sync::Mutex::new(Session::Idle),
             epoch: AtomicU64::new(0),
             pending_join: Mutex::new(None),
             downloads: Mutex::new(HashMap::new()),
-        }))
+        });
+
+        let weak = Arc::downgrade(&net);
+        tokio::spawn(async move {
+            while let Some(incoming) = endpoint.accept().await {
+                let Some(net) = weak.upgrade() else { break };
+                tokio::spawn(async move {
+                    let conn = match incoming.await {
+                        Ok(c) => c,
+                        Err(e) => return tracing::debug!("incoming handshake: {e:#}"),
+                    };
+                    let res = if conn.alpn() == PRESENCE_ALPN {
+                        net.answer_presence(conn).await
+                    } else {
+                        net.handle_incoming(conn).await
+                    };
+                    if let Err(e) = res {
+                        tracing::warn!("incoming connection: {e:#}");
+                    }
+                });
+            }
+        });
+        Ok(net)
+    }
+
+    pub fn id(&self) -> EndpointId {
+        self.endpoint.id()
+    }
+
+    pub fn set_name(&self, name: String) {
+        *self.my_name.lock().unwrap() = name;
+    }
+
+    fn name(&self) -> String {
+        self.my_name.lock().unwrap().clone()
     }
 
     // ------------------------------------------------------------------ host
 
     pub async fn host(self: &Arc<Self>, my_name: String) -> Result<String> {
         self.leave().await;
-        let endpoint = Endpoint::builder(presets::N0)
-            .alpns(vec![ALPN.to_vec()])
-            .bind()
-            .await
-            .context("couldn't open the network socket")?;
         // Wait for the home relay so the partner can always reach us.
-        let _ = tokio::time::timeout(Duration::from_secs(10), endpoint.online()).await;
+        let _ = tokio::time::timeout(Duration::from_secs(10), self.endpoint.online()).await;
 
         let code = rendezvous::new_code();
-        rendezvous::publish(&self.pkarr, &code, endpoint.id()).await?;
-        tracing::info!("hosting as {} with code {code}", endpoint.id());
+        rendezvous::publish(&self.pkarr, &code, self.endpoint.id()).await?;
+        tracing::info!("hosting as {} with code {code}", self.endpoint.id());
 
-        let epoch = self.epoch.fetch_add(1, Ordering::SeqCst) + 1;
+        self.epoch.fetch_add(1, Ordering::SeqCst);
         *self.session.lock().await = Session::Hosting {
-            endpoint: endpoint.clone(),
             code: code.clone(),
+            my_name,
             peer: None,
         };
-
+        // Let trusted partners know straight away, instead of at their next check.
         let net = self.clone();
         tokio::spawn(async move {
-            while let Some(incoming) = endpoint.accept().await {
-                if net.epoch.load(Ordering::SeqCst) != epoch {
-                    break;
-                }
-                let net = net.clone();
-                let my_name = my_name.clone();
-                tokio::spawn(async move {
-                    if let Err(e) = net.handle_incoming(incoming, my_name, epoch).await {
-                        tracing::warn!("incoming connection: {e:#}");
-                    }
-                });
-            }
+            net.partners_status().await;
         });
         Ok(code)
     }
 
-    async fn handle_incoming(self: &Arc<Self>, incoming: iroh::endpoint::Incoming, my_name: String, epoch: u64) -> Result<()> {
-        let conn = incoming.await?;
+    async fn handle_incoming(self: &Arc<Self>, conn: Connection) -> Result<()> {
         let (mut send, mut recv) = conn.accept_bi().await?;
         let Ctrl::Hello { name, version } = read_json(&mut recv).await? else {
             bail!("expected hello");
         };
         let name: String = name.chars().take(32).collect();
 
-        let busy = matches!(&*self.session.lock().await, Session::Hosting { peer: Some(_), .. });
+        let partner_id = conn.remote_id();
+
+        let (hosting, busy, my_name, epoch) = match &*self.session.lock().await {
+            Session::Hosting { peer, my_name, .. } => (true, peer.is_some(), my_name.clone(), self.epoch.load(Ordering::SeqCst)),
+            _ => (false, false, String::new(), 0),
+        };
         let reject = if version != PROTOCOL_VERSION {
             Some("Your Hearth version doesn't match the host's. Update both apps.".to_string())
+        } else if !hosting {
+            Some(format!("{} isn't hosting right now.", self.name()))
         } else if busy {
             Some("Someone is already watching with the host.".to_string())
         } else {
@@ -168,12 +240,18 @@ impl Net {
             return Ok(());
         }
 
-        // Ask the host.
-        let (tx, rx) = oneshot::channel();
-        *self.pending_join.lock().unwrap() = Some(tx);
-        (self.emit)("join-request", json!({ "name": name }));
-        let accepted = tokio::time::timeout(Duration::from_secs(90), rx).await.ok().and_then(|r| r.ok()).unwrap_or(false);
-        (self.emit)("join-request-closed", json!({}));
+        // A trusted partner comes straight in; anyone else needs the host's OK.
+        let (accepted, trusted) = if self.partners.is_trusted(&partner_id) {
+            self.partners.remember(&partner_id, &name);
+            (true, true)
+        } else {
+            let (tx, rx) = oneshot::channel();
+            *self.pending_join.lock().unwrap() = Some(tx);
+            (self.emit)("join-request", json!({ "name": name }));
+            let answer = tokio::time::timeout(Duration::from_secs(90), rx).await.ok().and_then(|r| r.ok()).unwrap_or((false, false));
+            (self.emit)("join-request-closed", json!({}));
+            answer
+        };
         if !accepted || self.epoch.load(Ordering::SeqCst) != epoch {
             write_json(&mut send, &Ctrl::Rejected { reason: "The host didn't let you in.".into() }).await?;
             let _ = send.finish();
@@ -186,9 +264,14 @@ impl Net {
             &Ctrl::Welcome {
                 host_name: my_name,
                 library: self.library.shareable(),
+                trusted,
             },
         )
         .await?;
+        if trusted {
+            self.partners.remember(&partner_id, &name);
+            (self.emit)("partners-changed", json!({}));
+        }
 
         let tx = spawn_writer(send);
         {
@@ -232,9 +315,11 @@ impl Net {
         Ok(())
     }
 
-    pub fn answer_join(&self, accept: bool) {
+    /// The host's answer to a join request. `remember` lets this partner come back
+    /// later without a code or another prompt.
+    pub fn answer_join(&self, accept: bool, remember: bool) {
         if let Some(tx) = self.pending_join.lock().unwrap().take() {
-            let _ = tx.send(accept);
+            let _ = tx.send((accept, accept && remember));
         }
     }
 
@@ -277,8 +362,18 @@ impl Net {
         }
         self.leave().await;
         let id = rendezvous::resolve(&self.pkarr, code, Duration::from_secs(25)).await?;
-        let endpoint = Endpoint::builder(presets::N0).bind().await?;
-        let conn = tokio::time::timeout(Duration::from_secs(30), endpoint.connect(id, ALPN))
+        self.join_id(id, my_name).await
+    }
+
+    /// Join a trusted partner's room directly, no code needed.
+    pub async fn join_partner(self: &Arc<Self>, id: &str, my_name: String) -> Result<JoinInfo> {
+        let id = EndpointId::from_str(id).context("Unknown partner")?;
+        self.leave().await;
+        self.join_id(id, my_name).await
+    }
+
+    async fn join_id(self: &Arc<Self>, id: EndpointId, my_name: String) -> Result<JoinInfo> {
+        let conn = tokio::time::timeout(Duration::from_secs(30), self.endpoint.connect(id, ALPN))
             .await
             .context("The host's computer didn't answer in time")?
             .context("Couldn't reach the host")?;
@@ -289,16 +384,23 @@ impl Net {
         let reply = tokio::time::timeout(Duration::from_secs(100), read_json::<Ctrl>(&mut recv))
             .await
             .context("The host didn't answer")??;
-        let (host_name, library) = match reply {
-            Ctrl::Welcome { host_name, library } => (host_name, library),
+        let (host_name, library, trusted) = match reply {
+            Ctrl::Welcome { host_name, library, trusted } => (host_name, library, trusted),
             Ctrl::Rejected { reason } => bail!(reason),
             _ => bail!("Unexpected answer from the host"),
         };
 
         let epoch = self.epoch.fetch_add(1, Ordering::SeqCst) + 1;
         let tx = spawn_writer(send);
+        // Remember a host who remembered us; drop one who no longer does.
+        if trusted {
+            self.partners.remember(&id, &host_name);
+        } else if self.partners.is_trusted(&id) {
+            self.partners.forget(&id.to_string());
+        }
+        (self.emit)("partners-changed", json!({}));
+
         *self.session.lock().await = Session::Guest {
-            endpoint,
             peer: Peer {
                 conn: conn.clone(),
                 tx,
@@ -586,22 +688,113 @@ impl Net {
 
     pub async fn leave(&self) {
         self.epoch.fetch_add(1, Ordering::SeqCst);
-        self.answer_join(false);
+        self.answer_join(false, false);
         for dl in self.downloads.lock().unwrap().values() {
             dl.stop.store(true, Ordering::SeqCst);
         }
         let old = std::mem::replace(&mut *self.session.lock().await, Session::Idle);
-        let (endpoint, peer) = match old {
+        let peer = match old {
             Session::Idle => return,
-            Session::Hosting { endpoint, peer, .. } => (endpoint, peer),
-            Session::Guest { endpoint, peer, .. } => (endpoint, Some(peer)),
+            Session::Hosting { peer, .. } => peer,
+            Session::Guest { peer, .. } => Some(peer),
         };
         if let Some(p) = peer {
             let _ = p.tx.send(Ctrl::Bye);
             tokio::time::sleep(Duration::from_millis(150)).await;
             p.conn.close(0u32.into(), b"bye");
         }
-        endpoint.close().await;
+    }
+
+    /// App is closing.
+    pub async fn shutdown(&self) {
+        self.leave().await;
+        self.endpoint.close().await;
+    }
+
+    // ------------------------------------------------------------------ partners
+
+    pub fn partners(&self) -> Vec<Partner> {
+        self.partners.list()
+    }
+
+    pub fn forget_partner(&self, id: &str) {
+        self.partners.forget(id);
+    }
+
+    async fn my_presence(&self) -> Presence {
+        let (hosting, busy) = match &*self.session.lock().await {
+            Session::Hosting { peer, .. } => (true, peer.is_some()),
+            Session::Guest { .. } => (false, true),
+            Session::Idle => (false, false),
+        };
+        Presence {
+            name: self.name(),
+            hosting,
+            busy,
+        }
+    }
+
+    /// Check every trusted partner at once. Each check also tells them our status,
+    /// so both apps update. Results also go out as `partner-presence` events.
+    pub async fn partners_status(&self) -> Vec<PartnerStatus> {
+        let list = self.partners.list();
+        futures_util::future::join_all(list.into_iter().map(|p| self.ping(p))).await
+    }
+
+    async fn ping(&self, p: Partner) -> PartnerStatus {
+        let mut status = PartnerStatus {
+            id: p.id.clone(),
+            name: p.name.clone(),
+            online: false,
+            hosting: false,
+            busy: false,
+        };
+        if let Ok(id) = EndpointId::from_str(&p.id) {
+            let check = async {
+                let conn = self.endpoint.connect(id, PRESENCE_ALPN).await?;
+                let (mut send, mut recv) = conn.open_bi().await?;
+                write_json(&mut send, &self.my_presence().await).await?;
+                send.finish()?;
+                let theirs: Presence = read_json(&mut recv).await?;
+                conn.close(0u32.into(), b"ok");
+                anyhow::Ok(theirs)
+            };
+            if let Ok(Ok(theirs)) = tokio::time::timeout(Duration::from_secs(8), check).await {
+                self.partners.update_name(&id, &theirs.name);
+                status.name = theirs.name.chars().take(32).collect();
+                status.online = true;
+                status.hosting = theirs.hosting;
+                status.busy = theirs.busy;
+            }
+        }
+        (self.emit)("partner-presence", json!(status));
+        status
+    }
+
+    /// A partner checking on us. Strangers get nothing, not even our name.
+    async fn answer_presence(&self, conn: Connection) -> Result<()> {
+        let id = conn.remote_id();
+        if !self.partners.is_trusted(&id) {
+            conn.close(1u32.into(), b"unknown");
+            return Ok(());
+        }
+        let (mut send, mut recv) = tokio::time::timeout(Duration::from_secs(5), conn.accept_bi()).await??;
+        let theirs: Presence = read_json(&mut recv).await?;
+        write_json(&mut send, &self.my_presence().await).await?;
+        send.finish()?;
+        self.partners.update_name(&id, &theirs.name);
+        (self.emit)(
+            "partner-presence",
+            json!(PartnerStatus {
+                id: id.to_string(),
+                name: theirs.name.chars().take(32).collect(),
+                online: true,
+                hosting: theirs.hosting,
+                busy: theirs.busy,
+            }),
+        );
+        let _ = tokio::time::timeout(Duration::from_secs(3), send.stopped()).await;
+        Ok(())
     }
 }
 

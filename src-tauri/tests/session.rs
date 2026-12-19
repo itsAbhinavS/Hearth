@@ -1,10 +1,11 @@
 //! Real end-to-end test over the internet: DHT code lookup, iroh connection, join
-//! approval, library exchange, play-while-downloading through the stream server.
+//! approval, library exchange, play-while-downloading through the stream server,
+//! then the trusted partner coming back without a code.
 //!   HEARTH_TEST_VIDEOS="a.mkv" cargo test --test session -- --nocapture
 
 use std::{sync::Arc, time::Duration};
 
-use hearth_lib::{library::Library, net::Net, stream, Emit};
+use hearth_lib::{library::Library, net::Net, partners, stream, Emit};
 use serde_json::json;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -45,23 +46,25 @@ async fn host_join_and_stream() {
 
     let host_lib = Library::open(&root.join("host")).unwrap();
     let movie = host_lib.import(video.into(), Arc::new(|_: &str, _: f64| {})).await.unwrap();
-    let host = Net::new(host_lib.clone(), emitter("host", host_events.clone())).unwrap();
+    let host = Net::new(host_lib.clone(), emitter("host", host_events.clone()), &root.join("host")).await.unwrap();
+    host.set_name("Abhinav".into());
 
     let guest_lib = Library::open(&root.join("guest")).unwrap();
-    let guest = Net::new(guest_lib.clone(), emitter("guest", guest_events.clone())).unwrap();
+    let guest = Net::new(guest_lib.clone(), emitter("guest", guest_events.clone()), &root.join("guest")).await.unwrap();
+    guest.set_name("Partner".into());
     let guest_port = stream::start(guest_lib.clone(), guest.clone()).await.unwrap();
 
     let t = std::time::Instant::now();
     let code = host.host("Abhinav".into()).await.unwrap();
     println!("hosting with code {code} after {:?}", t.elapsed());
 
-    // Host clicks Accept as soon as the request shows up.
+    // Host clicks "Let them in" (with Remember ticked) as soon as the request shows up.
     let host2 = host.clone();
     let he = host_events.clone();
     tokio::spawn(async move {
         loop {
             if he.lock().unwrap().iter().any(|e| e == "join-request") {
-                host2.answer_join(true);
+                host2.answer_join(true, true);
                 break;
             }
             tokio::time::sleep(Duration::from_millis(50)).await;
@@ -134,6 +137,54 @@ async fn host_join_and_stream() {
     // Reopen the guest library: the movie is still there as Ready, nothing to download again.
     let reopened = Library::open(&root.join("guest")).unwrap();
     assert_eq!(reopened.info(&movie.id).unwrap().status, "ready");
+
+    // ---- Trusted partner: both sides remembered each other.
+    assert_eq!(host.partners().len(), 1);
+    assert_eq!(host.partners()[0].name, "Partner");
+    assert_eq!(guest.partners().len(), 1);
+    assert_eq!(guest.partners()[0].id, host.id().to_string());
+    assert_eq!(guest.partners()[0].name, "Abhinav");
+    let host_id = host.id().to_string();
+    let count = |ev: &Arc<std::sync::Mutex<Vec<String>>>, name: &str| ev.lock().unwrap().iter().filter(|e| *e == name).count();
+
+    // Host is idle: the partner sees them online, not hosting, and a direct join says so.
+    let t = std::time::Instant::now();
+    let st = guest.partners_status().await;
+    println!("presence while host is idle ({:?}): {st:?}", t.elapsed());
+    assert!(st[0].online && !st[0].hosting);
+    let err = guest.join_partner(&host_id, "Partner".into()).await.unwrap_err();
+    println!("join while not hosting: {err}");
+    assert!(err.to_string().contains("isn't hosting"));
+
+    // Host opens a room: the partner's app hears about it without asking.
+    let heard = count(&guest_events, "partner-presence");
+    host.host("Abhinav".into()).await.unwrap();
+    let t = std::time::Instant::now();
+    while count(&guest_events, "partner-presence") == heard {
+        assert!(t.elapsed() < Duration::from_secs(15), "partner never heard the host opened a room");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    println!("partner heard the room opened {:?} after hosting", t.elapsed());
+    assert!(guest.partners_status().await[0].hosting);
+
+    // Partner comes back: no code, no prompt on the host.
+    let requests = count(&host_events, "join-request");
+    let t = std::time::Instant::now();
+    let info = guest.join_partner(&host_id, "Partner".into()).await.unwrap();
+    println!("rejoined without a code after {:?}", t.elapsed());
+    assert_eq!(info.host_name, "Abhinav");
+    assert_eq!(count(&host_events, "join-request"), requests, "trusted partner was asked again");
+    assert_eq!(guest.remote_library().await.len(), 1);
+
+    // A stranger's app gets no presence answer.
+    let stranger_dir = root.join("stranger");
+    let stranger = Net::new(Library::open(&stranger_dir).unwrap(), emitter("stranger", Arc::default()), &stranger_dir).await.unwrap();
+    assert!(stranger.partners_status().await.is_empty());
+
+    // Identity survives a restart, so the partner can still find this device.
+    assert_eq!(partners::identity(&root.join("host")).unwrap().public(), host.id());
+
     guest.leave().await;
+    host.leave().await;
     std::fs::remove_dir_all(&root).ok();
 }
