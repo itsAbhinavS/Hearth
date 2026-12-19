@@ -10,7 +10,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 fn emitter(tag: &'static str, events: Arc<std::sync::Mutex<Vec<String>>>) -> Emit {
     Arc::new(move |name, payload| {
-        if name != "download-progress" {
+        if name != "download-progress" && name != "voice" {
             println!("[{tag}] {name} {payload}");
         }
         events.lock().unwrap().push(name.to_string());
@@ -91,6 +91,18 @@ async fn host_join_and_stream() {
     // Sync messages both ways.
     host.send_sync(json!({ "type": "hello-from-host" })).await.unwrap();
     guest.send_sync(json!({ "type": "hello-from-guest" })).await.unwrap();
+
+    // Voice frames go both ways as datagrams, even while the movie is downloading.
+    for i in 0..20u8 {
+        guest.send_voice(vec![0, i, 0xfc, 1, 2, 3]).await;
+        host.send_voice(vec![0, i, 0xfc, 4, 5, 6]).await;
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let host_voice = host_events.lock().unwrap().iter().filter(|e| *e == "voice").count();
+    let guest_voice = guest_events.lock().unwrap().iter().filter(|e| *e == "voice").count();
+    println!("voice frames: host got {host_voice}/20, partner got {guest_voice}/20");
+    assert!(host_voice >= 18 && guest_voice >= 18);
 
     // The rest downloads in the background.
     let t = std::time::Instant::now();

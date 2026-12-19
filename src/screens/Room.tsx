@@ -3,6 +3,8 @@ import type { MovieInfo } from "../api";
 import Logo from "../components/Logo";
 import MovieCard from "../components/MovieCard";
 import ImportZone from "../components/ImportZone";
+import VoiceButton from "../components/VoiceButton";
+import type { VoiceController } from "../voice";
 
 export type Session = {
   role: "host" | "guest";
@@ -15,6 +17,7 @@ export type Session = {
 type Props = {
   me: string;
   session: Session;
+  voice: VoiceController | null;
   base: string;
   movies: MovieInfo[];
   onPick: (m: MovieInfo) => void;
@@ -38,7 +41,7 @@ function Person({ name, role, online, color }: { name: string; role: string; onl
   );
 }
 
-export default function Room({ me, session, base, movies, onPick, onImported, onLeave }: Props) {
+export default function Room({ me, session, voice, base, movies, onPick, onImported, onLeave }: Props) {
   const [copied, setCopied] = useState(false);
   const isHost = session.role === "host";
   const hero = movies.find((m) => m.hasThumb);
@@ -74,6 +77,9 @@ export default function Room({ me, session, base, movies, onPick, onImported, on
             <span className="muted" style={{ fontSize: 13 }}>
               Waiting for your partner…
             </span>
+          )}
+          {voice && (session.partnerOnline || !isHost) && (
+            <VoiceButton voice={voice} partnerName={isHost ? session.guestName : session.hostName} />
           )}
           <button className="btn ghost small" onClick={onLeave}>
             {isHost ? "End room" : "Leave"}

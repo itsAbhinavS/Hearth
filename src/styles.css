@@ -742,3 +742,43 @@ p {
 .partner-pill .d.on {
   background: var(--green);
 }
+
+/* ---------- voice ---------- */
+.voice {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+.mic-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 0;
+  background: rgba(109, 109, 110, 0.7);
+  color: #fff;
+  font-size: 17px;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  transition: box-shadow 0.08s linear, background 0.15s;
+}
+.mic-btn:hover {
+  background: rgba(140, 140, 140, 0.8);
+}
+.mic-btn.on {
+  background: #1f6b35;
+}
+.voice-partner {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  padding: 6px 12px;
+  border-radius: 20px;
+  background: rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+  transition: box-shadow 0.12s;
+}
+.voice-partner.talking {
+  box-shadow: 0 0 0 2px var(--green), 0 0 14px rgba(70, 211, 105, 0.6);
+}

@@ -15,6 +15,7 @@ use std::{
 };
 
 use anyhow::{bail, Context, Result};
+use bytes::Bytes;
 use iroh::{
     endpoint::{presets, Connection, RecvStream, SendStream},
     Endpoint,
@@ -200,6 +201,7 @@ impl Net {
             }
         }
         (self.emit)("peer", json!({ "name": name, "online": true }));
+        self.spawn_voice_reader(conn.clone(), epoch);
 
         // Requests from the partner (chunks, manifests, posters).
         let net = self.clone();
@@ -304,6 +306,7 @@ impl Net {
             remote: library,
         };
 
+        self.spawn_voice_reader(conn.clone(), epoch);
         let net = self.clone();
         tokio::spawn(async move {
             net.read_control(recv).await;
@@ -486,6 +489,40 @@ impl Net {
     fn emit_progress(&self, id: &str, finished: bool) {
         if let Some(info) = self.library.info(id) {
             (self.emit)("download-progress", json!({ "id": id, "progress": info.progress, "status": info.status, "finished": finished }));
+        }
+    }
+
+    // ------------------------------------------------------------------ voice
+    //
+    // Voice frames (Opus, 20 ms each, ~80-120 bytes) go as QUIC datagrams on the same
+    // connection as the movie. Datagrams are never retransmitted or queued behind
+    // movie chunks: a late voice frame is useless, so it is simply dropped.
+
+    fn spawn_voice_reader(self: &Arc<Self>, conn: Connection, epoch: u64) {
+        let net = self.clone();
+        tokio::spawn(async move {
+            let mut first = true;
+            while let Ok(frame) = conn.read_datagram().await {
+                if net.epoch.load(Ordering::SeqCst) != epoch {
+                    break;
+                }
+                if first {
+                    tracing::info!("voice: receiving from partner");
+                    first = false;
+                }
+                (net.emit)("voice", json!(frame.to_vec()));
+            }
+        });
+    }
+
+    pub async fn send_voice(&self, frame: Vec<u8>) {
+        let conn = match &*self.session.lock().await {
+            Session::Hosting { peer: Some(p), .. } => p.conn.clone(),
+            Session::Guest { peer, .. } => peer.conn.clone(),
+            _ => return,
+        };
+        if frame.len() <= conn.max_datagram_size().unwrap_or(0) {
+            let _ = conn.send_datagram(Bytes::from(frame));
         }
     }
 

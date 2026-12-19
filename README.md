@@ -47,7 +47,7 @@ The two people are on **different networks** (different cities, different ISPs, 
 | Player | HTML5 `<video>` inside the app, custom controls | Full control over play, pause, seek, buffering and the sync overlay |
 | Play while downloading | Local HTTP range server in the Rust core (`127.0.0.1`) | The player asks for byte ranges; the core serves them from disk or fetches those chunks from the host first |
 | Sync | Host is the clock | Every play/pause/seek goes through the host. Small drift is corrected by nudging playback speed, big drift by seeking |
-| Voice | Opus over the same QUIC connection (planned) | One connection to set up, voice gets priority over movie data |
+| Voice | Mic captured in the WebView with Chromium echo cancellation, noise suppression and auto gain, Opus 32 kbps / 20 ms frames (WebCodecs), sent as **QUIC datagrams** on the same connection | Same voice processing as a Meet call (and it cancels the movie sound the app plays), no extra native libraries, and datagrams are never queued behind movie data or retransmitted late |
 | Distribution | Installer `.exe` on GitHub Releases + Tauri updater | Partner downloads once, updates arrive automatically |
 
 ### Shared buffering rules
@@ -127,7 +127,7 @@ HEARTH_TEST_VIDEOS="C:/videos/sample.mkv" cargo test -- --nocapture
 ```
 
 - `tests/import.rs`: import, movie ID, same file gives the same ID, library survives a restart.
-- `tests/session.rs`: real end-to-end run over the internet: code published on the DHT, partner resolves it, iroh connection, join approval, library exchange, seeking into an undownloaded part, full download, byte-identical copy, "host ended the session".
+- `tests/session.rs`: real end-to-end run over the internet: code published on the DHT, partner resolves it, iroh connection, join approval, library exchange, voice datagrams both ways, seeking into an undownloaded part, full download, byte-identical copy, "host ended the session".
 
 ## Branches
 
@@ -146,11 +146,11 @@ Working:
 - Play while downloading (playhead first, background fill, every chunk verified)
 - "<name> started <movie>. Watch together?" prompt
 - Synced play / pause / seek from either side, drift correction, shared loading screen with name and %, "Start without <name>" for the host
+- Voice chat: mic button in the room and the player (off until pressed, Windows / WebView asks for mic permission the first time), live level ring, partner speaking glow, partner volume, ~60 ms jitter buffer that drops old audio so the delay never grows
 
 Not done yet:
 
-1. Voice chat (Opus over the same connection)
-2. Posters for movies the partner hasn't downloaded yet
-3. Subtitles
-4. Installer on GitHub Releases + auto update
-5. Remember a trusted partner so the code isn't needed every time
+1. Posters for movies the partner hasn't downloaded yet
+2. Subtitles
+3. Installer on GitHub Releases + auto update
+4. Remember a trusted partner so the code isn't needed every time

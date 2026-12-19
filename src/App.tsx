@@ -6,6 +6,7 @@ import Room, { Session } from "./screens/Room";
 import { HostingModal, JoinModal, JoinRequestModal, Toast } from "./components/Modals";
 import Player from "./screens/Player";
 import { Model, SyncController } from "./sync";
+import { VoiceController } from "./voice";
 
 type Screen = "loading" | "welcome" | "home" | "room";
 type Modal = null | "hosting" | "join";
@@ -21,6 +22,7 @@ export default function App() {
   const [joinRequest, setJoinRequest] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [ctrl, setCtrl] = useState<SyncController | null>(null);
+  const [voice, setVoice] = useState<VoiceController | null>(null);
   const [model, setModel] = useState<Model | null>(null);
   const [playing, setPlaying] = useState<MovieInfo | null>(null);
   const [dismissed, setDismissed] = useState<string | null>(null);
@@ -98,10 +100,32 @@ export default function App() {
       old?.stop();
       return c;
     });
+
+    const v = new VoiceController();
+    v.start();
+    let lastError: string | null = null;
+    let tipped = false;
+    v.subscribe((s) => {
+      if (s.error && s.error !== lastError) setNotice(s.error);
+      lastError = s.error;
+      if (s.micOn && !tipped && !localStorage.getItem("hearth-headphones-tip")) {
+        tipped = true;
+        localStorage.setItem("hearth-headphones-tip", "1");
+        setNotice("Mic is on. Headphones give the clearest sound while the movie plays.");
+      }
+    });
+    setVoice((old) => {
+      old?.stop();
+      return v;
+    });
   }
 
   function endSync() {
     setCtrl((old) => {
+      old?.stop();
+      return null;
+    });
+    setVoice((old) => {
       old?.stop();
       return null;
     });
@@ -173,6 +197,7 @@ export default function App() {
         <Room
           me={name}
           session={session}
+          voice={voice}
           base={base}
           movies={roomMovies}
           onPick={pick}
@@ -214,6 +239,7 @@ export default function App() {
           movie={playing}
           base={base}
           ctrl={ctrl}
+          voice={voice}
           hostName={session.hostName}
           partnerName={session.role === "host" ? session.guestName : session.hostName}
           partnerOnline={session.role === "host" ? session.partnerOnline : true}

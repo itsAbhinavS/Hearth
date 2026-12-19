@@ -116,6 +116,12 @@ fn buffer_status(state: State, id: String, position: f64) -> Value {
 }
 
 #[tauri::command]
+async fn voice_send(state: State<'_>, frame: Vec<u8>) -> CmdResult<()> {
+    state.net.send_voice(frame).await;
+    Ok(())
+}
+
+#[tauri::command]
 async fn send_sync(state: State<'_>, data: Value) -> CmdResult<()> {
     state.net.send_sync(data).await.map_err(err)
 }
@@ -171,7 +177,8 @@ pub fn run() {
             remote_library,
             download_start,
             buffer_status,
-            send_sync
+            send_sync,
+            voice_send
         ])
         .run(tauri::generate_context!())
         .expect("error while running Hearth");
