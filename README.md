@@ -10,8 +10,8 @@ Hearth is a desktop app for two people (for example a couple in two different st
 
 | | |
 |---|---|
-| ![Name screen on first launch](docs/screenshots/welcome.jpg) | ![The host lets the partner in, with Remember ticked](docs/screenshots/join-request.jpg) |
-| **First launch.** Only a name is asked for, no account. | **Join request.** The host decides who gets in. Remember makes them a trusted partner. |
+| ![Intro screen on first launch](docs/screenshots/welcome.jpg) | ![The host lets the partner in, with Remember ticked](docs/screenshots/join-request.jpg) |
+| **First launch.** A short intro, then just a name. No account. | **Join request.** The host decides who gets in. Remember makes them a trusted partner. |
 | ![Room as the host, with the room code and both people online](docs/screenshots/room.jpg) | ![Partner's home when the host opens their room](docs/screenshots/partner-home.jpg) |
 | **Room.** The code, who's here, voice and the shared library. | **Trusted partner.** No code next time: Hearth says the room is open, one click to join. |
 | ![Shared loading screen while the partner is still downloading](docs/screenshots/loading.jpg) | ![The player with synced controls](docs/screenshots/player.jpg) |

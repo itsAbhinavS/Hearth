@@ -180,7 +180,8 @@ p {
 }
 .welcome-card {
   position: relative;
-  width: 440px;
+  animation: rise 0.45s ease both;
+  width: 520px;
   padding: 48px 44px;
   background: rgba(0, 0, 0, 0.75);
   border-radius: 8px;
@@ -190,9 +191,101 @@ p {
   box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6);
 }
 .welcome-card h1 {
-  font-size: 30px;
+  font-size: 28px;
   font-weight: 700;
-  margin: 12px 0 6px;
+  margin-bottom: 6px;
+}
+
+/* First-launch intro, before the name step. */
+.intro {
+  position: relative;
+  width: min(680px, calc(100% - 2 * var(--gutter)));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  animation: rise 0.6s ease both;
+}
+.intro h1 {
+  margin-top: 30px;
+  font-size: clamp(36px, 4.2vw, 50px);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.08;
+}
+.intro .lede {
+  margin-top: 14px;
+  max-width: 520px;
+  font-size: 17px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+.features {
+  margin: 34px 0 0;
+  padding: 0;
+  list-style: none;
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  text-align: left;
+}
+.feature {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 18px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+.feature-icon {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  font-size: 19px;
+  color: var(--red);
+  background: rgba(229, 9, 20, 0.14);
+}
+.feature b {
+  display: block;
+  font-size: 15px;
+  font-weight: 700;
+}
+.feature-text {
+  display: block;
+  margin-top: 3px;
+  font-size: 13.5px;
+  color: var(--muted);
+}
+.audience {
+  margin-top: 28px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  color: rgba(255, 255, 255, 0.78);
+}
+.audience svg {
+  color: var(--red);
+}
+.intro .btn {
+  margin-top: 28px;
+  min-width: 220px;
+  justify-content: center;
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 
 /* ---------- top bar ---------- */
