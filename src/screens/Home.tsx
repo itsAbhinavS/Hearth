@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { MovieInfo } from "../api";
 import Logo from "../components/Logo";
 import MovieCard from "../components/MovieCard";
 import ImportZone from "../components/ImportZone";
 import Partners, { PartnerView } from "../components/Partners";
+import OverlayScrollbar from "../components/OverlayScrollbar";
 
 type Props = {
   name: string;
@@ -22,8 +23,10 @@ import { Broadcast, SignIn } from "../icons";
 export default function Home({ name, base, library, partners, onJoinPartner, onForgetPartner, onHost, onJoin, onImported }: Props) {
   const latest = library.find((m) => m.hasThumb);
   const [scrolled, setScrolled] = useState(false);
+  const page = useRef<HTMLDivElement>(null);
   return (
-    <div className="home" onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 8)}>
+    <div className="home" ref={page} onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 8)}>
+      <OverlayScrollbar target={page} />
       <header className={`topbar ${scrolled ? "solid" : ""}`} data-tauri-drag-region>
         <Logo />
         <div className="topbar-right" data-tauri-drag-region>

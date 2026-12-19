@@ -999,10 +999,42 @@ svg {
 ::-webkit-scrollbar-corner {
   background: transparent;
 }
-/* The page scrollbar starts below the top bar instead of running behind the controls. */
-.home::-webkit-scrollbar-track,
-.room::-webkit-scrollbar-track {
-  margin-top: 64px;
+/* Home and Room scroll natively but draw their own floating, inset scrollbar
+   (OverlayScrollbar), so the page runs edge to edge. */
+.home,
+.room {
+  scrollbar-width: none;
+}
+.home::-webkit-scrollbar,
+.room::-webkit-scrollbar {
+  display: none;
+}
+.overlay-scroll {
+  position: fixed;
+  right: 10px;
+  width: 12px;
+  z-index: 20;
+  display: flex;
+  justify-content: center;
+}
+.overlay-thumb {
+  position: absolute;
+  top: 0;
+  width: 5px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.22);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25);
+  cursor: default;
+  transition: width 0.15s, background-color 0.2s;
+  will-change: transform;
+}
+.overlay-thumb.active {
+  background: rgba(255, 255, 255, 0.4);
+}
+.overlay-scroll:hover .overlay-thumb,
+.overlay-thumb.dragging {
+  width: 8px;
+  background: rgba(255, 255, 255, 0.55);
 }
 
 /* ---------- narrow windows ---------- */
