@@ -1,0 +1,474 @@
+//! The movie library.
+//!
+//! Every movie lives in its own folder under `<data>/library/<id>/`:
+//!   movie.mp4      the streaming-ready copy (the user's original is never touched)
+//!   manifest.json  id, title, size, duration and the BLAKE3 hash of every 1 MiB chunk
+//!   thumb.jpg      poster frame
+//!   have.bin       only while partly downloaded: one byte per chunk (1 = have it)
+//!
+//! The movie ID is the BLAKE3 hash of movie.mp4, so the same file has the same ID
+//! on every machine. That is how a partner who already downloaded a movie skips it.
+
+use std::{
+    collections::{HashMap, HashSet},
+    fs::{self, File, OpenOptions},
+    io::{Read, Seek, SeekFrom, Write},
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+use anyhow::{bail, Context, Result};
+use serde::{Deserialize, Serialize};
+use tokio::sync::watch;
+
+use crate::media;
+
+pub const CHUNK_SIZE: u64 = 1 << 20;
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Manifest {
+    pub id: String,
+    pub title: String,
+    pub size: u64,
+    pub chunk_size: u64,
+    pub duration: f64,
+    pub chunks: Vec<String>,
+    pub added_at: u64,
+}
+
+impl Manifest {
+    pub fn chunk_count(&self) -> u32 {
+        self.size.div_ceil(self.chunk_size) as u32
+    }
+
+    pub fn chunk_len(&self, index: u32) -> u64 {
+        let start = index as u64 * self.chunk_size;
+        (self.size - start).min(self.chunk_size)
+    }
+
+    /// Sanity check for manifests that came from the network.
+    pub fn validate(&self) -> Result<()> {
+        if self.chunk_size != CHUNK_SIZE {
+            bail!("unexpected chunk size");
+        }
+        if self.size == 0 || self.chunks.len() as u32 != self.chunk_count() {
+            bail!("manifest chunk list doesn't match the file size");
+        }
+        if blake3::Hash::from_hex(&self.id).is_err() {
+            bail!("bad movie id");
+        }
+        Ok(())
+    }
+
+    pub fn summary(&self) -> MovieSummary {
+        MovieSummary {
+            id: self.id.clone(),
+            title: self.title.clone(),
+            size: self.size,
+            duration: self.duration,
+        }
+    }
+}
+
+/// What the host shares about a movie before anyone downloads it.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct MovieSummary {
+    pub id: String,
+    pub title: String,
+    pub size: u64,
+    pub duration: f64,
+}
+
+/// What the UI shows on a card.
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct MovieInfo {
+    pub id: String,
+    pub title: String,
+    pub size: u64,
+    pub duration: f64,
+    /// "ready", "partial" or "missing"
+    pub status: &'static str,
+    pub progress: f64,
+    pub has_thumb: bool,
+}
+
+struct Entry {
+    manifest: Manifest,
+    have: Vec<bool>,
+    have_count: u32,
+    has_thumb: bool,
+}
+
+impl Entry {
+    fn complete(&self) -> bool {
+        self.have_count == self.manifest.chunk_count()
+    }
+
+    fn info(&self) -> MovieInfo {
+        let total = self.manifest.chunk_count().max(1);
+        MovieInfo {
+            id: self.manifest.id.clone(),
+            title: self.manifest.title.clone(),
+            size: self.manifest.size,
+            duration: self.manifest.duration,
+            status: if self.complete() { "ready" } else { "partial" },
+            progress: self.have_count as f64 / total as f64,
+            has_thumb: self.has_thumb,
+        }
+    }
+}
+
+pub struct Library {
+    root: PathBuf,
+    entries: Mutex<HashMap<String, Entry>>,
+    /// Bumped every time a chunk lands, so waiting readers can re-check.
+    tick: watch::Sender<u64>,
+}
+
+pub type ProgressFn = Arc<dyn Fn(&str, f64) + Send + Sync>;
+
+impl Library {
+    pub fn open(data_dir: &Path) -> Result<Arc<Self>> {
+        let root = data_dir.join("library");
+        fs::create_dir_all(&root)?;
+        let mut entries = HashMap::new();
+        for dir in fs::read_dir(&root)?.flatten() {
+            let path = dir.path();
+            if !path.is_dir() || path.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.')) {
+                continue;
+            }
+            match load_entry(&path) {
+                Ok(e) => {
+                    entries.insert(e.manifest.id.clone(), e);
+                }
+                Err(err) => tracing::warn!("skipping {}: {err:#}", path.display()),
+            }
+        }
+        let (tick, _) = watch::channel(0);
+        Ok(Arc::new(Self {
+            root,
+            entries: Mutex::new(entries),
+            tick,
+        }))
+    }
+
+    fn dir(&self, id: &str) -> PathBuf {
+        self.root.join(id)
+    }
+
+    pub fn movie_path(&self, id: &str) -> PathBuf {
+        self.dir(id).join("movie.mp4")
+    }
+
+    pub fn thumb_path(&self, id: &str) -> PathBuf {
+        self.dir(id).join("thumb.jpg")
+    }
+
+    pub fn subscribe(&self) -> watch::Receiver<u64> {
+        self.tick.subscribe()
+    }
+
+    pub fn list(&self) -> Vec<MovieInfo> {
+        let entries = self.entries.lock().unwrap();
+        let mut out: Vec<_> = entries.values().map(|e| (e.manifest.added_at, e.info())).collect();
+        out.sort_by(|a, b| b.0.cmp(&a.0));
+        out.into_iter().map(|(_, i)| i).collect()
+    }
+
+    pub fn info(&self, id: &str) -> Option<MovieInfo> {
+        self.entries.lock().unwrap().get(id).map(|e| e.info())
+    }
+
+    /// Complete movies only: that's what a host offers to the partner.
+    pub fn shareable(&self) -> Vec<MovieSummary> {
+        let entries = self.entries.lock().unwrap();
+        let mut out: Vec<_> = entries
+            .values()
+            .filter(|e| e.complete())
+            .map(|e| (e.manifest.added_at, e.manifest.summary()))
+            .collect();
+        out.sort_by(|a, b| b.0.cmp(&a.0));
+        out.into_iter().map(|(_, s)| s).collect()
+    }
+
+    pub fn manifest(&self, id: &str) -> Option<Manifest> {
+        self.entries.lock().unwrap().get(id).map(|e| e.manifest.clone())
+    }
+
+    pub fn has(&self, id: &str) -> bool {
+        self.entries.lock().unwrap().contains_key(id)
+    }
+
+    pub fn is_complete(&self, id: &str) -> bool {
+        self.entries.lock().unwrap().get(id).is_some_and(|e| e.complete())
+    }
+
+    pub fn has_chunk(&self, id: &str, index: u32) -> bool {
+        self.entries
+            .lock()
+            .unwrap()
+            .get(id)
+            .is_some_and(|e| e.have.get(index as usize).copied().unwrap_or(false))
+    }
+
+    /// Seconds of movie that are downloaded without gaps from `position` onwards.
+    pub fn downloaded_ahead(&self, id: &str, position: f64) -> Option<(f64, f64)> {
+        let entries = self.entries.lock().unwrap();
+        let e = entries.get(id)?;
+        let m = &e.manifest;
+        let progress = e.have_count as f64 / m.chunk_count().max(1) as f64;
+        if e.complete() || m.duration <= 0.0 {
+            return Some((f64::INFINITY, progress));
+        }
+        let bytes_per_sec = m.size as f64 / m.duration;
+        let start_byte = (position.max(0.0) * bytes_per_sec) as u64;
+        let first = (start_byte / m.chunk_size) as usize;
+        let mut end_byte = start_byte;
+        for i in first..e.have.len() {
+            if !e.have[i] {
+                break;
+            }
+            end_byte = (i as u64 + 1) * m.chunk_size;
+        }
+        let ahead = end_byte.saturating_sub(start_byte) as f64 / bytes_per_sec;
+        Some((ahead, progress))
+    }
+
+    /// Next run of chunks to download: first missing chunk at or after `from`,
+    /// wrapping round to the start, skipping chunks already being fetched.
+    pub fn next_missing(&self, id: &str, from: u32, busy: &HashSet<u32>, max: u32) -> Option<(u32, u32)> {
+        let entries = self.entries.lock().unwrap();
+        let e = entries.get(id)?;
+        let n = e.have.len() as u32;
+        let wanted = |i: u32| !e.have[i as usize] && !busy.contains(&i);
+        let start = (from.min(n.saturating_sub(1))..n).chain(0..from.min(n)).find(|&i| wanted(i))?;
+        let mut count = 1;
+        while count < max && start + count < n && wanted(start + count) {
+            count += 1;
+        }
+        Some((start, count))
+    }
+
+    /// Start a partial copy of a movie that will be downloaded from the host.
+    pub fn create_partial(&self, manifest: Manifest) -> Result<()> {
+        manifest.validate()?;
+        if self.has(&manifest.id) {
+            return Ok(());
+        }
+        let dir = self.dir(&manifest.id);
+        fs::create_dir_all(&dir)?;
+        let file = File::create(dir.join("movie.mp4"))?;
+        file.set_len(manifest.size)?;
+        let n = manifest.chunk_count() as usize;
+        fs::write(dir.join("have.bin"), vec![0u8; n])?;
+        fs::write(dir.join("manifest.json"), serde_json::to_vec_pretty(&manifest)?)?;
+        self.entries.lock().unwrap().insert(
+            manifest.id.clone(),
+            Entry {
+                manifest,
+                have: vec![false; n],
+                have_count: 0,
+                has_thumb: false,
+            },
+        );
+        Ok(())
+    }
+
+    pub fn save_thumb(&self, id: &str, bytes: &[u8]) -> Result<()> {
+        if bytes.is_empty() {
+            return Ok(());
+        }
+        fs::write(self.thumb_path(id), bytes)?;
+        if let Some(e) = self.entries.lock().unwrap().get_mut(id) {
+            e.has_thumb = true;
+        }
+        Ok(())
+    }
+
+    /// Verify and store one downloaded chunk. Returns true when the movie became complete.
+    pub fn write_chunk(&self, id: &str, index: u32, data: &[u8]) -> Result<bool> {
+        let (expected, offset, len) = {
+            let entries = self.entries.lock().unwrap();
+            let e = entries.get(id).context("unknown movie")?;
+            if e.have.get(index as usize).copied().unwrap_or(true) {
+                return Ok(false);
+            }
+            (
+                e.manifest.chunks[index as usize].clone(),
+                index as u64 * e.manifest.chunk_size,
+                e.manifest.chunk_len(index),
+            )
+        };
+        if data.len() as u64 != len || blake3::hash(data).to_hex().as_str() != expected {
+            bail!("chunk {index} failed verification");
+        }
+        let mut f = OpenOptions::new().write(true).open(self.movie_path(id))?;
+        f.seek(SeekFrom::Start(offset))?;
+        f.write_all(data)?;
+
+        let (complete, have_bytes) = {
+            let mut entries = self.entries.lock().unwrap();
+            let e = entries.get_mut(id).context("unknown movie")?;
+            if !e.have[index as usize] {
+                e.have[index as usize] = true;
+                e.have_count += 1;
+            }
+            (e.complete(), e.have.iter().map(|&h| h as u8).collect::<Vec<_>>())
+        };
+        if complete {
+            f.sync_all()?;
+            let _ = fs::remove_file(self.dir(id).join("have.bin"));
+        } else {
+            fs::write(self.dir(id).join("have.bin"), have_bytes)?;
+        }
+        self.tick.send_modify(|v| *v += 1);
+        Ok(complete)
+    }
+
+    pub fn read_chunk(&self, id: &str, index: u32) -> Result<Vec<u8>> {
+        let m = self.manifest(id).context("unknown movie")?;
+        if index >= m.chunk_count() {
+            bail!("chunk out of range");
+        }
+        self.read_range(id, index as u64 * m.chunk_size, m.chunk_len(index))
+    }
+
+    pub fn read_range(&self, id: &str, offset: u64, len: u64) -> Result<Vec<u8>> {
+        let mut f = File::open(self.movie_path(id))?;
+        f.seek(SeekFrom::Start(offset))?;
+        let mut buf = vec![0u8; len as usize];
+        f.read_exact(&mut buf)?;
+        Ok(buf)
+    }
+
+    /// Copy a movie into the library, converting it to a streaming-friendly MP4.
+    pub async fn import(self: &Arc<Self>, src: PathBuf, progress: ProgressFn) -> Result<MovieInfo> {
+        let title = src
+            .file_stem()
+            .map(|s| s.to_string_lossy().replace(['.', '_'], " ").trim().to_string())
+            .unwrap_or_else(|| "Untitled".into());
+        let work = self.root.join(format!(".import-{}", rand::random::<u32>()));
+        fs::create_dir_all(&work)?;
+        let result = self.import_into(&src, &work, title, progress).await;
+        let _ = fs::remove_dir_all(&work);
+        result
+    }
+
+    async fn import_into(self: &Arc<Self>, src: &Path, work: &Path, title: String, progress: ProgressFn) -> Result<MovieInfo> {
+        let out = work.join("movie.mp4");
+        progress("Preparing", 0.0);
+        let duration = media::convert(src, &out, progress.clone()).await?;
+
+        progress("Creating movie ID", 0.0);
+        let (id, chunks, size) = {
+            let out = out.clone();
+            let progress = progress.clone();
+            tokio::task::spawn_blocking(move || hash_file(&out, &progress)).await??
+        };
+
+        if let Some(existing) = self.info(&id) {
+            if existing.status == "ready" {
+                return Ok(existing);
+            }
+            // A half-downloaded copy of the same movie: replace it with this complete one.
+            self.entries.lock().unwrap().remove(&id);
+            let _ = fs::remove_dir_all(self.dir(&id));
+        }
+
+        progress("Making poster", 0.0);
+        let has_thumb = media::thumbnail(&out, &work.join("thumb.jpg"), duration).await.is_ok();
+
+        let manifest = Manifest {
+            id: id.clone(),
+            title,
+            size,
+            chunk_size: CHUNK_SIZE,
+            duration,
+            chunks,
+            added_at: SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs(),
+        };
+        fs::write(work.join("manifest.json"), serde_json::to_vec_pretty(&manifest)?)?;
+        fs::rename(work, self.dir(&id)).context("moving the movie into the library")?;
+
+        let n = manifest.chunk_count() as usize;
+        let entry = Entry {
+            manifest,
+            have: vec![true; n],
+            have_count: n as u32,
+            has_thumb,
+        };
+        let info = entry.info();
+        self.entries.lock().unwrap().insert(id, entry);
+        progress("Done", 1.0);
+        Ok(info)
+    }
+
+    /// After the last chunk lands: make sure the whole file really hashes to its ID.
+    pub fn verify_full(&self, id: &str) -> Result<bool> {
+        let (hash, _, _) = hash_file(&self.movie_path(id), &(Arc::new(|_: &str, _: f64| {}) as ProgressFn))?;
+        if hash == id {
+            return Ok(true);
+        }
+        tracing::error!("{id} failed the full-file check, starting over");
+        self.entries.lock().unwrap().remove(id);
+        let _ = fs::remove_dir_all(self.dir(id));
+        Ok(false)
+    }
+}
+
+fn load_entry(dir: &Path) -> Result<Entry> {
+    let manifest: Manifest = serde_json::from_slice(&fs::read(dir.join("manifest.json"))?)?;
+    let n = manifest.chunk_count() as usize;
+    let have = match fs::read(dir.join("have.bin")) {
+        Ok(bytes) if bytes.len() == n => bytes.iter().map(|&b| b == 1).collect(),
+        Ok(_) => vec![false; n],
+        Err(_) => vec![true; n],
+    };
+    let have_count = have.iter().filter(|&&h| h).count() as u32;
+    Ok(Entry {
+        has_thumb: dir.join("thumb.jpg").exists(),
+        manifest,
+        have,
+        have_count,
+    })
+}
+
+/// BLAKE3 of the whole file (the movie ID) plus the hash of every chunk.
+fn hash_file(path: &Path, progress: &ProgressFn) -> Result<(String, Vec<String>, u64)> {
+    let mut f = File::open(path)?;
+    let size = f.metadata()?.len();
+    let mut full = blake3::Hasher::new();
+    let mut chunks = Vec::with_capacity(size.div_ceil(CHUNK_SIZE) as usize);
+    let mut buf = vec![0u8; CHUNK_SIZE as usize];
+    let mut done = 0u64;
+    loop {
+        let mut filled = 0;
+        while filled < buf.len() {
+            let n = f.read(&mut buf[filled..])?;
+            if n == 0 {
+                break;
+            }
+            filled += n;
+        }
+        if filled == 0 {
+            break;
+        }
+        full.update(&buf[..filled]);
+        chunks.push(blake3::hash(&buf[..filled]).to_hex().to_string());
+        done += filled as u64;
+        if chunks.len() % 64 == 0 {
+            progress("Creating movie ID", done as f64 / size.max(1) as f64);
+        }
+        if filled < buf.len() {
+            break;
+        }
+    }
+    if size == 0 {
+        bail!("the file is empty");
+    }
+    Ok((full.finalize().to_hex().to_string(), chunks, size))
+}

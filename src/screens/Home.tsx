@@ -1,0 +1,59 @@
+import type { MovieInfo } from "../api";
+import Logo from "../components/Logo";
+import MovieCard from "../components/MovieCard";
+import ImportZone from "../components/ImportZone";
+
+type Props = {
+  name: string;
+  base: string;
+  library: MovieInfo[];
+  onHost: () => void;
+  onJoin: () => void;
+  onImported: () => void;
+};
+
+export default function Home({ name, base, library, onHost, onJoin, onImported }: Props) {
+  const latest = library.find((m) => m.hasThumb);
+  return (
+    <div className="home">
+      <header className="topbar">
+        <Logo />
+        <div className="topbar-right">
+          <span className="me-chip">
+            <span className="avatar">{name.charAt(0).toUpperCase()}</span>
+            {name}
+          </span>
+        </div>
+      </header>
+
+      <section
+        className={`hero ${latest && base ? "has-image" : ""}`}
+        style={latest && base ? { backgroundImage: `url(${base}/thumb/${latest.id})` } : undefined}
+      >
+        <div className="hero-shade" />
+        <div className="hero-content">
+          <h1>Movie night, together.</h1>
+          <p>Host a room from your own computer, or join your partner with their 6-digit code.</p>
+          <div className="hero-actions">
+            <button className="btn red big" onClick={onHost}>
+              ▶ Host
+            </button>
+            <button className="btn grey big" onClick={onJoin}>
+              Join
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <div className="rows">
+        <h2 className="row-title">My movies</h2>
+        <div className="row">
+          <ImportZone onImported={onImported} />
+          {library.map((m) => (
+            <MovieCard key={m.id} movie={m} base={base} />
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}

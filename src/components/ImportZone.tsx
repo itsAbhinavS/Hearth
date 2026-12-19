@@ -1,0 +1,88 @@
+import { useEffect, useState } from "react";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { open } from "@tauri-apps/plugin-dialog";
+import { api, errText, on } from "../api";
+
+type Job = { title: string; stage: string; progress: number };
+
+const VIDEO_EXT = ["mp4", "mkv", "avi", "mov", "m4v", "webm", "wmv", "flv", "ts", "mpg", "mpeg"];
+
+/** The "+" tile: drag a movie anywhere on the window, or click to pick one. */
+export default function ImportZone({ onImported }: { onImported: () => void }) {
+  const [over, setOver] = useState(false);
+  const [jobs, setJobs] = useState<Record<string, Job>>({});
+  const [error, setError] = useState("");
+
+  async function importPaths(paths: string[]) {
+    setError("");
+    for (const path of paths) {
+      const ext = path.split(".").pop()?.toLowerCase() ?? "";
+      if (!VIDEO_EXT.includes(ext)) {
+        setError("That doesn't look like a video file.");
+        continue;
+      }
+      try {
+        await api.importMovie(path);
+        onImported();
+      } catch (e) {
+        setError(errText(e));
+      } finally {
+        setJobs((j) => {
+          const next = { ...j };
+          delete next[path];
+          return next;
+        });
+      }
+    }
+  }
+
+  useEffect(() => {
+    const un1 = getCurrentWebview().onDragDropEvent((e) => {
+      if (e.payload.type === "over" || e.payload.type === "enter") setOver(true);
+      else if (e.payload.type === "leave") setOver(false);
+      else if (e.payload.type === "drop") {
+        setOver(false);
+        importPaths(e.payload.paths);
+      }
+    });
+    const un2 = on<{ path: string; title: string; stage: string; progress: number }>("import-progress", (p) =>
+      setJobs((j) => ({ ...j, [p.path]: { title: p.title, stage: p.stage, progress: p.progress } })),
+    );
+    return () => {
+      un1.then((f) => f());
+      un2.then((f) => f());
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  async function pick() {
+    const picked = await open({
+      multiple: true,
+      filters: [{ name: "Videos", extensions: VIDEO_EXT }],
+    });
+    if (picked) importPaths(Array.isArray(picked) ? picked : [picked]);
+  }
+
+  return (
+    <>
+      {Object.entries(jobs).map(([path, job]) => (
+        <div className="import-card" key={path}>
+          <b>{job.title}</b>
+          <span className="muted">
+            {job.stage} {job.progress > 0 && `${Math.floor(job.progress * 100)}%`}
+          </span>
+          <div className="progress">
+            <div style={{ width: `${job.progress * 100}%` }} />
+          </div>
+        </div>
+      ))}
+      <div className={`dropzone ${over ? "over" : ""}`} onClick={pick}>
+        <div>
+          <span className="plus">+</span>
+          Drop a movie here or click to add
+          {error && <p className="error" style={{ marginTop: 8 }}>{error}</p>}
+        </div>
+      </div>
+    </>
+  );
+}
