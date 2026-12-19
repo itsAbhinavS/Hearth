@@ -4,6 +4,21 @@ Watch movies together from two different places, as if you were on the same couc
 
 Hearth is a desktop app for two people (for example a couple in two different states) to watch a movie that sits on **one person's own computer**, together and in sync, while talking over voice. There is no streaming service and no central server holding the movie. The person who has the movie **hosts a session on their own machine**, the other person joins with a **6-digit code**, and the movie is streamed to them peer-to-peer while it is being downloaded, the way a YouTube video plays while it loads.
 
+## Screenshots
+
+![Home screen with the movie library and a remembered partner](docs/screenshots/home.jpg)
+
+| | |
+|---|---|
+| ![Name screen on first launch](docs/screenshots/welcome.jpg) | ![The host lets the partner in, with Remember ticked](docs/screenshots/join-request.jpg) |
+| **First launch.** Only a name is asked for, no account. | **Join request.** The host decides who gets in. Remember makes them a trusted partner. |
+| ![Room as the host, with the room code and both people online](docs/screenshots/room.jpg) | ![Partner's home when the host opens their room](docs/screenshots/partner-home.jpg) |
+| **Room.** The code, who's here, voice and the shared library. | **Trusted partner.** No code next time: Hearth says the room is open, one click to join. |
+| ![Shared loading screen while the partner is still downloading](docs/screenshots/loading.jpg) | ![The player with synced controls](docs/screenshots/player.jpg) |
+| **Shared loading screen.** Both wait while the partner's download catches up. | **Player.** Play, pause and seek stay in sync, controls fade while watching. |
+
+The movies in these screenshots are abstract test clips made with ffmpeg.
+
 ---
 
 ## The idea in plain words
