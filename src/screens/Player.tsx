@@ -192,6 +192,15 @@ export default function Player({ movie, base, ctrl, voice, partnerName, partnerO
       model.waitName === ctrl.me
         ? { msg: `Loading from ${hostName}'s device…`, sub: "Please wait, you'll both start together.", pct }
         : { msg: `${model.waitName} is still loading…`, sub: "Please wait patiently, it'll start for both of you.", pct };
+  } else if (model.waiting && model.waitReason === "reconnecting") {
+    wait =
+      ctrl.role === "guest"
+        ? { msg: "Reconnecting…", sub: "The connection dropped. Getting you back in, then you'll both carry on." }
+        : {
+            msg: `${model.waitName}'s connection dropped`,
+            sub: "Waiting for them to come back. It usually takes a few seconds.",
+            solo: true,
+          };
   } else if (model.waiting && model.waitReason === "absent" && model.waitName !== ctrl.me) {
     wait = {
       msg: `Waiting for ${model.waitName} to open the video…`,

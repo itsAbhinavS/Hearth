@@ -155,12 +155,12 @@ p {
   font-size: 18px;
   padding: 15px 16px;
 }
-.input.code {
-  font-size: 34px;
-  font-weight: 800;
-  letter-spacing: 0.5em;
-  text-align: center;
-  padding: 14px 0 14px 0.5em;
+.input.invite {
+  resize: none;
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  word-break: break-all;
 }
 
 /* ---------- welcome ---------- */
@@ -358,10 +358,51 @@ p {
   font-size: 13px;
   color: var(--muted);
 }
-.code-chip b {
+button.code-chip {
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
   color: #fff;
-  font-size: 18px;
-  letter-spacing: 0.22em;
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+button.code-chip:hover {
+  background: rgba(229, 9, 20, 0.3);
+}
+/* The host's invite, shown in the room until someone joins. */
+.invite-box {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: 640px;
+  padding: 8px 8px 8px 14px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+.invite-box code {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 13px;
+  color: #ddd;
+  user-select: all;
+}
+.invite-box .btn {
+  flex: none;
+}
+.crash {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  text-align: center;
+  padding: 40px;
 }
 
 /* ---------- home hero ---------- */

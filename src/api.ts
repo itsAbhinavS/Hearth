@@ -24,9 +24,10 @@ export const api = {
   importMovie: (path: string) => invoke<MovieInfo>("library_import", { path }),
   ffmpegStatus: () => invoke<boolean>("ffmpeg_status"),
   ffmpegInstall: () => invoke<void>("ffmpeg_install"),
+  /** Opens a room and returns its invite. */
   hostStart: () => invoke<string>("host_start"),
   hostAnswer: (accept: boolean, remember: boolean) => invoke<void>("host_answer", { accept, remember }),
-  join: (code: string) => invoke<{ hostName: string }>("join_session", { code }),
+  join: (invite: string) => invoke<{ hostName: string }>("join_session", { invite }),
   joinPartner: (id: string) => invoke<{ hostName: string }>("join_partner", { id }),
   partnersList: () => invoke<{ id: string; name: string; added: number }[]>("partners_list"),
   partnersStatus: () => invoke<PartnerStatus[]>("partners_status"),
@@ -41,6 +42,11 @@ export const api = {
 
 export function on<T>(event: string, cb: (payload: T) => void): Promise<UnlistenFn> {
   return listen<T>(event, (e) => cb(e.payload));
+}
+
+/** Errors that only mean "the user cancelled or started something else". */
+export function isCancelled(e: unknown): boolean {
+  return errText(e) === "Cancelled.";
 }
 
 export function errText(e: unknown): string {

@@ -1,6 +1,6 @@
-//! Real end-to-end test over the internet: DHT code lookup, iroh connection, join
-//! approval, library exchange, play-while-downloading through the stream server,
-//! then a remembered guest coming back without a code.
+//! Real end-to-end test over the internet: joining with an invite, iroh connection,
+//! join approval, library exchange, play-while-downloading through the stream server,
+//! then a remembered guest coming back without an invite.
 //!   HEARTH_TEST_VIDEOS="a.mkv" cargo test --test session -- --nocapture
 
 use std::{sync::Arc, time::Duration};
@@ -55,8 +55,8 @@ async fn host_join_and_stream() {
     let guest_port = stream::start(guest_lib.clone(), guest.clone()).await.unwrap();
 
     let t = std::time::Instant::now();
-    let code = host.host("Abhinav".into()).await.unwrap();
-    println!("hosting with code {code} after {:?}", t.elapsed());
+    let invite = host.host("Abhinav".into()).await.unwrap();
+    println!("hosting, invite {invite} after {:?}", t.elapsed());
 
     // Host clicks "Let them in" (with Remember ticked) as soon as the request shows up.
     let host2 = host.clone();
@@ -72,7 +72,7 @@ async fn host_join_and_stream() {
     });
 
     let t = std::time::Instant::now();
-    let info = guest.join(&code, "Meera".into()).await.unwrap();
+    let info = guest.join(&invite, "Meera".into()).await.unwrap();
     println!("joined {} after {:?}", info.host_name, t.elapsed());
     assert_eq!(info.host_name, "Abhinav");
 
@@ -167,11 +167,11 @@ async fn host_join_and_stream() {
     println!("guest heard the room opened {:?} after hosting", t.elapsed());
     assert!(guest.partners_status().await[0].hosting);
 
-    // The guest comes back: no code, no prompt on the host.
+    // The guest comes back: no invite, no prompt on the host.
     let requests = count(&host_events, "join-request");
     let t = std::time::Instant::now();
     let info = guest.join_partner(&host_id, "Meera".into()).await.unwrap();
-    println!("rejoined without a code after {:?}", t.elapsed());
+    println!("rejoined without an invite after {:?}", t.elapsed());
     assert_eq!(info.host_name, "Abhinav");
     assert_eq!(count(&host_events, "join-request"), requests, "remembered guest was asked again");
     assert_eq!(guest.remote_library().await.len(), 1);

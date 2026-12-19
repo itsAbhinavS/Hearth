@@ -44,7 +44,7 @@ export default function Home({ name, base, library, partners, onJoinPartner, onF
       </header>
 
       <section className="home-intro">
-        <p>Movies, shows or short clips. Host a room from your computer, or join someone with their 6-digit code.</p>
+        <p>Movies, shows or short clips. Host a room from your computer, or join someone with the invite they sent you.</p>
         <div className="hero-actions">
           <button className="btn red big" onClick={onHost}>
             <Broadcast /> Host

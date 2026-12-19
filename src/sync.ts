@@ -8,6 +8,11 @@
 // it and broadcasts the new model. Each side reports how many seconds are ready
 // ahead of its playhead; if anyone runs low, the host pauses both and shows who we
 // are waiting for, then resumes both when there is enough buffered.
+//
+// Messages can be lost (a dropped connection, a reconnect). Nothing depends on any
+// single message arriving: the host re-sends the whole model every couple of
+// seconds, and the guest re-sends its status twice a second, so both sides always
+// come back in line once messages flow again.
 
 import { api, on, MovieInfo } from "./api";
 
@@ -25,7 +30,7 @@ export type Model = {
   position: number;
   at: number; // host clock (ms) when `position` was true
   waiting: boolean;
-  waitReason: "loading" | "absent" | null;
+  waitReason: "loading" | "absent" | "reconnecting" | null;
   waitName: string;
   waitPct: number;
   solo: boolean; // host chose to continue without an absent guest
@@ -40,6 +45,17 @@ export type LocalStatus = {
 };
 
 type Status = LocalStatus & { ts: number };
+
+/** How sync messages travel. The app uses the Rust side; tests use a fake network. */
+export type Transport = {
+  send: (msg: unknown) => Promise<unknown>;
+  listen: (cb: (msg: never) => void) => Promise<() => void>;
+};
+
+const appTransport: Transport = {
+  send: (msg) => api.sendSync(msg),
+  listen: (cb) => on("sync", cb),
+};
 
 type Msg =
   | { type: "state"; model: Model }
@@ -78,15 +94,19 @@ export class SyncController {
   constructor(
     readonly role: "host" | "guest",
     readonly me: string,
-    private partner: () => { name: string | null; online: boolean },
+    /** The other person: online now, or `away` while their connection is being re-established. */
+    private partner: () => { name: string | null; online: boolean; away?: boolean },
+    private net: Transport = appTransport,
+    /** This computer's clock (ms). Tests give each side its own, skewed clock. */
+    private now: () => number = Date.now,
   ) {}
 
   start() {
-    this.unlisten = on<Msg>("sync", (m) => this.receive(m));
+    this.unlisten = this.net.listen((m: Msg) => this.receive(m));
     this.timers.push(window.setInterval(() => this.tick(), 250));
     if (this.role === "guest") {
       this.timers.push(window.setInterval(() => this.send({ type: "status", status: this.localStatus() }), 500));
-      const ping = () => this.send({ type: "ping", t0: Date.now() });
+      const ping = () => this.send({ type: "ping", t0: this.now() });
       ping();
       this.timers.push(window.setInterval(ping, 3000));
     }
@@ -107,7 +127,7 @@ export class SyncController {
   }
 
   hostNow() {
-    return Date.now() + (this.role === "host" ? 0 : this.offset);
+    return this.now() + (this.role === "host" ? 0 : this.offset);
   }
 
   /** Where every player should be right now. */
@@ -118,7 +138,25 @@ export class SyncController {
   }
 
   setLocal(s: LocalStatus) {
-    this.local = { ...s, ts: Date.now() };
+    this.local = { ...s, ts: this.now() };
+  }
+
+  /**
+   * Guest: the connection to the host dropped (or came back). While it's down the
+   * guest can't hear the host's clock, so it holds the picture where it is instead of
+   * running on alone. The host's next state (a higher seq) replaces this as soon as
+   * messages flow again.
+   */
+  setLinkDown(down: boolean, hostName: string) {
+    if (this.role !== "guest") return;
+    if (down) {
+      if (!this.model.movieId || this.model.waitReason === "reconnecting") return;
+      this.publish({ ...this.model, waiting: true, waitReason: "reconnecting", waitName: hostName, position: this.target(), at: this.hostNow() });
+    } else {
+      // Say where we are straight away rather than at the next timer.
+      this.send({ type: "status", status: this.localStatus() });
+      this.send({ type: "ping", t0: this.now() });
+    }
   }
 
   // ------------------------------------------------------------- actions
@@ -150,7 +188,7 @@ export class SyncController {
   // ------------------------------------------------------------- plumbing
 
   private send(msg: Msg) {
-    api.sendSync(msg).catch(() => {});
+    this.net.send(msg).catch(() => {});
   }
 
   private localStatus(): LocalStatus {
@@ -167,13 +205,13 @@ export class SyncController {
         if (this.role === "host") this.apply(msg);
         break;
       case "status":
-        if (this.role === "host") this.remote = { ...msg.status, ts: Date.now() };
+        if (this.role === "host") this.remote = { ...msg.status, ts: this.now() };
         break;
       case "ping":
-        if (this.role === "host") this.send({ type: "pong", t0: msg.t0, hostNow: Date.now() });
+        if (this.role === "host") this.send({ type: "pong", t0: msg.t0, hostNow: this.now() });
         break;
       case "pong": {
-        const now = Date.now();
+        const now = this.now();
         const rtt = now - msg.t0;
         // Keep the sample with the lowest round trip: it has the least jitter in it.
         if (rtt <= this.bestRtt * 1.5 || rtt < 40) {
@@ -194,12 +232,12 @@ export class SyncController {
   private update(patch: Partial<Model>) {
     const m = { ...this.model, ...patch, seq: this.model.seq + 1 };
     this.publish(m);
-    this.lastBroadcast = Date.now();
+    this.lastBroadcast = this.now();
     this.send({ type: "state", model: m });
   }
 
   private apply(msg: Extract<Msg, { type: "cmd" }>) {
-    const now = Date.now();
+    const now = this.now();
     const pos = this.target();
     switch (msg.action) {
       case "open":
@@ -238,26 +276,36 @@ export class SyncController {
   private tick() {
     if (this.role !== "host") return;
     const m = this.model;
-    if (!m.movieId) return;
+    if (!m.movieId) {
+      // Nothing on, but keep re-sending: a lost "stop" must still reach the guest.
+      if (this.now() - this.lastBroadcast > 2000) this.update({});
+      return;
+    }
 
     const pos = this.target();
     const remaining = m.duration ? m.duration - pos : Infinity;
     const partner = this.partner();
-    const people: { name: string; st: Status | null }[] = [{ name: this.me, st: this.local }];
+    const people: { name: string; st: Status | null; away?: boolean }[] = [{ name: this.me, st: this.local }];
     let solo = m.solo;
-    if (partner.online && partner.name) {
-      const st = this.remote && Date.now() - this.remote.ts < 3000 ? this.remote : null;
+    // Someone whose connection dropped is still "in the room": wait for them (unless
+    // the host chose to carry on), they'll be back in a few seconds.
+    const away = !partner.online && !!partner.away;
+    if ((partner.online || away) && partner.name) {
+      const st = !away && this.remote && this.now() - this.remote.ts < 3000 ? this.remote : null;
       const present = !!st && st.inPlayer && st.movieId === m.movieId;
       if (present && solo) solo = false; // they came back
-      if (!solo) people.push({ name: partner.name, st });
+      if (!solo) people.push({ name: partner.name, st, away });
     }
 
-    let lacking: { name: string; reason: "loading" | "absent"; pct: number } | null = null;
+    let lacking: { name: string; reason: "loading" | "absent" | "reconnecting"; pct: number } | null = null;
     if (m.playing) {
       const need = Math.min(m.waiting ? HIGH_WATER : LOW_WATER, Math.max(0, remaining - 0.5));
       for (const p of people) {
         const st = p.st;
-        if (!st || !st.inPlayer || st.movieId !== m.movieId) {
+        if (p.away) {
+          lacking = { name: p.name, reason: "reconnecting", pct: 0 };
+          break;
+        } else if (!st || !st.inPlayer || st.movieId !== m.movieId) {
           lacking ??= { name: p.name, reason: "absent", pct: 0 };
         } else if (st.ahead < need) {
           lacking = { name: p.name, reason: "loading", pct: st.progress };
@@ -266,7 +314,7 @@ export class SyncController {
       }
     }
 
-    const now = Date.now();
+    const now = this.now();
     if (lacking && !m.waiting) {
       this.update({ waiting: true, waitReason: lacking.reason, waitName: lacking.name, waitPct: lacking.pct, position: pos, at: now, solo });
     } else if (lacking && m.waiting) {

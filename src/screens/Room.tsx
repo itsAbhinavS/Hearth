@@ -5,22 +5,25 @@ import MovieCard from "../components/MovieCard";
 import ImportZone from "../components/ImportZone";
 import VoiceButton from "../components/VoiceButton";
 import OverlayScrollbar from "../components/OverlayScrollbar";
-import { SignOut } from "../icons";
+import { Check, Copy, SignOut } from "../icons";
 import type { VoiceController } from "../voice";
 
 export type Session = {
   role: "host" | "guest";
-  code?: string;
+  /** The room's invite (host only). */
+  invite?: string;
   hostName: string;
   guestName: string | null;
   partnerOnline: boolean;
+  /** The connection dropped and is being re-established. */
+  reconnecting?: boolean;
 };
 
 type Props = {
   me: string;
   session: Session;
   voice: VoiceController | null;
-  /** Remembered people, who can join without the code. */
+  /** Remembered people, who can join without an invite. */
   partnerNames: string[];
   base: string;
   movies: MovieInfo[];
@@ -53,10 +56,14 @@ export default function Room({ me, session, voice, partnerNames, base, movies, o
   const hero = movies.find((m) => m.hasThumb);
 
   function copy() {
-    if (!session.code) return;
-    navigator.clipboard.writeText(session.code);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
+    if (!session.invite) return;
+    navigator.clipboard
+      .writeText(session.invite)
+      .then(() => {
+        setCopied(true);
+        setTimeout(() => setCopied(false), 1800);
+      })
+      .catch(() => {});
   }
 
   return (
@@ -65,10 +72,10 @@ export default function Room({ me, session, voice, partnerNames, base, movies, o
       <header className={`topbar ${scrolled ? "solid" : ""}`} data-tauri-drag-region>
         <div className="topbar-left" data-tauri-drag-region>
           <Logo />
-          {isHost && session.code && (
-            <span className="code-chip" onClick={copy} style={{ cursor: "pointer" }} title="Click to copy">
-              Room code <b>{session.code}</b> {copied ? "Copied" : ""}
-            </span>
+          {isHost && session.invite && (
+            <button className="code-chip" onClick={copy} title="Copy the invite to send it">
+              {copied ? <Check /> : <Copy />} {copied ? "Invite copied" : "Copy invite"}
+            </button>
           )}
         </div>
         <div className="topbar-right" data-tauri-drag-region>
@@ -76,8 +83,8 @@ export default function Room({ me, session, voice, partnerNames, base, movies, o
           {session.guestName ? (
             <Person
               name={session.guestName}
-              role={isHost ? "Guest" : "You"}
-              online={isHost ? session.partnerOnline : true}
+              role={isHost ? (session.reconnecting ? "Reconnecting…" : "Guest") : "You"}
+              online={isHost ? session.partnerOnline : !session.reconnecting}
               color="blue"
             />
           ) : (
@@ -108,10 +115,18 @@ export default function Room({ me, session, voice, partnerNames, base, movies, o
               ? session.guestName
                 ? `${session.guestName} can see your library. Pick something to watch together.`
                 : partnerNames.length
-                  ? `${partnerNames.join(" or ")} can join straight from their Home screen. For anyone else, send the code ${session.code}.`
-                  : `Send the code ${session.code} to whoever you're watching with.`
+                  ? `${partnerNames.join(" or ")} can join straight from their Home screen. For anyone else, copy the invite and send it to them.`
+                  : "Copy the invite and send it to whoever you're watching with."
               : "Pick a video. It plays while it downloads, and stays on your computer for next time."}
           </p>
+          {isHost && session.invite && !session.guestName && (
+            <div className="invite-box">
+              <code title={session.invite}>{session.invite}</code>
+              <button className="btn red small" onClick={copy}>
+                {copied ? <Check /> : <Copy />} {copied ? "Copied" : "Copy invite"}
+              </button>
+            </div>
+          )}
         </div>
       </section>
 

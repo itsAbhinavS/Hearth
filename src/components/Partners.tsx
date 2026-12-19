@@ -66,7 +66,7 @@ function PartnerCard({ p, onJoin, onForget }: { p: PartnerView; onJoin: (p: Part
               <SignIn /> Join
             </button>
           )}
-          <button className="icon-btn forget" title={`Forget ${p.name}. They'll need a code again.`} onClick={() => setConfirm(true)}>
+          <button className="icon-btn forget" title={`Forget ${p.name}. They'll need an invite again.`} onClick={() => setConfirm(true)}>
             <Trash />
           </button>
         </>

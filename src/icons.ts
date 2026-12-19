@@ -10,6 +10,8 @@ export {
   ArrowLeft,
   ArrowRight,
   Broadcast,
+  Check,
+  Copy,
   CornersIn,
   CornersOut,
   DownloadSimple,

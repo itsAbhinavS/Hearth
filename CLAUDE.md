@@ -5,7 +5,8 @@ Desktop app for friends and family in different places to watch videos (movies, 
 ## Stack
 
 - Tauri 2 desktop app: Rust core in `src-tauri/`, React 19 + TypeScript + Vite UI in `src/`
-- P2P: iroh (QUIC) with the ALPN `hearth/1`. The 6-digit room code finds the host through a pkarr record on the Mainline DHT.
+- P2P: iroh (QUIC) with the ALPN `hearth/1`. The host shares an invite (`src-tauri/src/invite.rs`): its endpoint ID plus a random room secret. The guest dials that ID directly.
+- Failures: see the header of `src-tauri/src/net.rs` (pings, reconnecting guests, kept seat, the `epoch` that stops stale tasks). Any change to joining, leaving or sync must keep `tests/scenarios.rs` and `src/sync.test.ts` passing.
 - Identity and trust: one permanent ed25519 key per install (`identity.key`, `src-tauri/src/partners.rs`). Remembered friends and family are in `partners.json`. A second ALPN, `hearth/presence/1`, reports online / hosting status, and only to trusted devices.
 - Videos: converted with ffmpeg to H.264/AAC MP4 with faststart. A video's ID is the BLAKE3 hash of the file. Files are split into 1 MiB chunks, each with its own hash.
 - Downloads use Hearth's own chunk protocol (`src-tauri/src/net.rs`), fetching the chunks at the playhead first. Playback goes through a local axum range server (`src-tauri/src/stream.rs`).
@@ -43,8 +44,11 @@ Netflix-like dark theme: background `#141414`, red `#e50914`, all colours as CSS
 export PATH="$HOME/.cargo/bin:$PATH"
 npm run tauri dev                      # run in development
 npx tsc --noEmit                       # type-check the UI
+npm test                               # sync under bad networks (FUZZ_SEEDS=300 for more)
 cd src-tauri && cargo test --test import   # needs ffmpeg; HEARTH_TEST_VIDEOS=<file>
 cd src-tauri && cargo test --test session  # real P2P run over the internet
+cd src-tauri && cargo test --test scenarios -- --test-threads 6   # joins, refusals, reconnects (~75 s)
+cd src-tauri && cargo test --test resume_download                 # needs HEARTH_TEST_VIDEOS
 npm run tauri build                    # installer in src-tauri/target/release/bundle/nsis/
 ```
 

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, errText, MovieInfo, on, PartnerStatus } from "./api";
+import { api, errText, isCancelled, MovieInfo, on, PartnerStatus } from "./api";
 import Welcome from "./screens/Welcome";
 import Home from "./screens/Home";
 import Room, { Session } from "./screens/Room";
@@ -40,6 +40,9 @@ export default function App() {
   sessionRef.current = session;
   const playingRef = useRef<MovieInfo | null>(null);
   playingRef.current = playing;
+  const ctrlRef = useRef<SyncController | null>(null);
+  ctrlRef.current = ctrl;
+  const roomMoviesRef = useRef<MovieInfo[]>([]);
 
   const refreshLibrary = useCallback(() => api.library().then(setLibrary), []);
 
@@ -87,9 +90,26 @@ export default function App() {
     const subs = [
       on<{ name: string }>("join-request", (p) => setJoinRequest(p.name)),
       on("join-request-closed", () => setJoinRequest(null)),
-      on<{ name: string; online: boolean }>("peer", (p) =>
-        setSession((s) => (s ? { ...s, guestName: p.name, partnerOnline: p.online } : s)),
-      ),
+      on<{ name: string; online: boolean; reconnecting?: boolean }>("peer", (p) => {
+        const s = sessionRef.current;
+        if (s?.role === "host") {
+          if (!p.online && p.reconnecting) setNotice(`${p.name}'s connection dropped. Waiting for them to come back…`);
+          else if (p.online && s.reconnecting) setNotice(`${p.name} is back.`);
+          else if (!p.online) setNotice(`${p.name} left the room.`);
+        }
+        setSession((s) =>
+          s ? { ...s, guestName: p.online || p.reconnecting ? p.name : null, partnerOnline: p.online, reconnecting: !p.online && !!p.reconnecting } : s,
+        );
+      }),
+      // Guest: the connection to the host dropped / came back.
+      on<{ state: "reconnecting" | "connected" }>("connection", (p) => {
+        const down = p.state === "reconnecting";
+        const s = sessionRef.current;
+        ctrlRef.current?.setLinkDown(down, s?.hostName ?? "the host");
+        setSession((s) => (s ? { ...s, reconnecting: down } : s));
+        setNotice(down ? `Connection to ${s?.hostName ?? "the host"} dropped. Reconnecting…` : "Reconnected.");
+        if (!down) refreshRemote();
+      }),
       on<{ reason: string }>("session-ended", (p) => {
         endSync();
         setSession(null);
@@ -109,7 +129,18 @@ export default function App() {
         }
       }),
     ];
-    return () => subs.forEach((s) => s.then((f) => f()));
+    // Last line of defence: an error nobody caught shows up as a message instead of
+    // silently breaking a button.
+    const onRejection = (e: PromiseRejectionEvent) => {
+      if (isCancelled(e.reason)) return;
+      console.error(e.reason);
+      setNotice(errText(e.reason));
+    };
+    window.addEventListener("unhandledrejection", onRejection);
+    return () => {
+      subs.forEach((s) => s.then((f) => f()));
+      window.removeEventListener("unhandledrejection", onRejection);
+    };
   }, [refreshLibrary, refreshRemote, loadPartners, partnerSeen]);
 
   // Check on remembered people while we're on Home. Each check also tells them our
@@ -132,15 +163,27 @@ export default function App() {
     const c = new SyncController(role, name, () => {
       const s = sessionRef.current;
       if (!s) return { name: null, online: false };
-      return s.role === "host" ? { name: s.guestName, online: s.partnerOnline } : { name: s.hostName, online: true };
+      return s.role === "host" ? { name: s.guestName, online: s.partnerOnline, away: !!s.reconnecting } : { name: s.hostName, online: true };
     });
     c.start();
     c.subscribe((m) => {
       setModel(m);
+      const now = playingRef.current;
       // The host stopped the video while we were watching it.
-      if (!m.movieId && playingRef.current && c.role === "guest") {
+      if (!m.movieId && now && c.role === "guest") {
         setPlaying(null);
         setNotice(`${sessionRef.current?.hostName ?? "The host"} stopped the video.`);
+      }
+      // Both picked something at the same moment and the other pick won: follow it, so
+      // nobody is left on a player for a video the room isn't watching.
+      if (m.movieId && now && m.movieId !== now.id) {
+        const next =
+          roomMoviesRef.current.find((x) => x.id === m.movieId) ??
+          ({ id: m.movieId, title: m.title, duration: m.duration, size: 0, status: "missing", progress: 0, hasThumb: false } as MovieInfo);
+        setPlaying(next);
+        setDismissed(next.id);
+        if (m.openedBy && m.openedBy !== name) setNotice(`${m.openedBy} switched to ${next.title}.`);
+        if (c.role === "guest" && next.status !== "ready") api.download(next.id).catch((e) => setNotice(errText(e)));
       }
     });
     setCtrl((old) => {
@@ -187,9 +230,9 @@ export default function App() {
     setScreen("home");
   }
 
-  function hosted(code: string) {
+  function hosted(invite: string) {
     setModal(null);
-    setSession({ role: "host", code, hostName: name, guestName: null, partnerOnline: false });
+    setSession({ role: "host", invite, hostName: name, guestName: null, partnerOnline: false });
     startSync("host");
     setScreen("room");
   }
@@ -213,6 +256,7 @@ export default function App() {
   }
 
   const roomMovies = session?.role === "host" ? library.filter((m) => m.status === "ready") : remote;
+  roomMoviesRef.current = roomMovies;
 
   function pick(m: MovieInfo) {
     if (!ctrl) return;

@@ -1,9 +1,9 @@
+pub mod invite;
 pub mod library;
 pub mod media;
 pub mod net;
 pub mod partners;
 pub mod profile;
-pub mod rendezvous;
 pub mod stream;
 
 use std::{path::PathBuf, sync::Arc};
@@ -99,8 +99,8 @@ fn host_answer(state: State, accept: bool, remember: bool) {
 }
 
 #[tauri::command]
-async fn join_session(state: State<'_>, code: String) -> CmdResult<JoinInfo> {
-    state.net.join(&code, state.profile.display_name()).await.map_err(err)
+async fn join_session(state: State<'_>, invite: String) -> CmdResult<JoinInfo> {
+    state.net.join(&invite, state.profile.display_name()).await.map_err(err)
 }
 
 #[tauri::command]

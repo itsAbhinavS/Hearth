@@ -2,7 +2,7 @@
 
 Watch videos together with friends and family in different places, as if you were on the same couch.
 
-Hearth is a desktop app for friends and family in different places to watch a video that sits on **one person's own computer** (a movie, a show, a home video, a short clip, anything), together and in sync, while talking over voice. There is no streaming service and no central server holding the video. The person who has it **hosts a session on their own machine**, the other person joins with a **6-digit code**, and the video is streamed to them peer-to-peer while it is being downloaded, the way a YouTube video plays while it loads.
+Hearth is a desktop app for friends and family in different places to watch a video that sits on **one person's own computer** (a movie, a show, a home video, a short clip, anything), together and in sync, while talking over voice. There is no streaming service and no central server holding the video. The person who has it **hosts a session on their own machine**, the other person joins with an **invite** the host copies and sends them, and the video is streamed to them peer-to-peer while it is being downloaded, the way a YouTube video plays while it loads.
 
 ## Screenshots
 
@@ -12,8 +12,8 @@ Hearth is a desktop app for friends and family in different places to watch a vi
 |---|---|
 | ![Intro screen on first launch](docs/screenshots/welcome.jpg) | ![The host lets a friend in, with Remember ticked](docs/screenshots/join-request.jpg) |
 | **First launch.** A one-line welcome, then just a name. No account. | **Join request.** The host decides who gets in. Remember makes them a trusted contact. |
-| ![Room as the host, with the room code and both people online](docs/screenshots/room.jpg) | ![A friend's Home screen when the host opens their room](docs/screenshots/partner-home.jpg) |
-| **Room.** The code, who's here, voice and the shared library. | **Remembered friends.** No code next time: Hearth says the room is open, one click to join. |
+| ![Room as the host, with the invite and both people online](docs/screenshots/room.jpg) | ![A friend's Home screen when the host opens their room](docs/screenshots/partner-home.jpg) |
+| **Room.** The invite, who's here, voice and the shared library. | **Remembered friends.** No invite next time: Hearth says the room is open, one click to join. |
 | ![Shared loading screen while the guest is still downloading](docs/screenshots/loading.jpg) | ![The player with synced controls](docs/screenshots/player.jpg) |
 | **Shared loading screen.** Both wait while the guest's download catches up. | **Player.** Play, pause and seek stay in sync, controls fade while watching. |
 
@@ -27,9 +27,9 @@ The videos in these screenshots are abstract test clips made with ffmpeg.
 2. The host drags a video (a movie, a home video, a clip) into Hearth.
    - Hearth makes **its own copy** in the app's library folder. The original file is never touched or moved.
    - Hearth gives that copy a **video ID**: the BLAKE3 hash of the file. The title is just a label; the ID is what identifies the video.
-3. The host clicks **Host**. Hearth shows a **6-digit code**. The host sends it to whoever they're watching with (WhatsApp, call, anything).
-4. The guest clicks **Join**, types the code, and the host gets **"<name> wants to join. Accept?"**. After accepting, both are in the room. The host's name is shown at the top right with an online dot, and so is the guest's.
-   - **Remember** (ticked by default on the accept prompt) remembers each other. Next time there's no code and no prompt: each Home screen shows the other with a live status (**Online**, **Hosting now**, **Offline**), and when the host opens a room the other person gets **"<name> opened their room. Join now?"** and joins with one click. Either side can **Forget** the other.
+3. The host clicks **Host**. Hearth makes an **invite**, a line of text like `hearth-aeb3…`. The host clicks **Copy invite** and sends it to whoever they're watching with (WhatsApp, email, anything). A new room always gets a new invite, so an old one stops working.
+4. The guest clicks **Join**, pastes the invite, and the host gets **"<name> wants to join. Accept?"**. After accepting, both are in the room. The host's name is shown at the top right with an online dot, and so is the guest's.
+   - **Remember** (ticked by default on the accept prompt) remembers each other. Next time there's no invite and no prompt: each Home screen shows the other with a live status (**Online**, **Hosting now**, **Offline**), and when the host opens a room the other person gets **"<name> opened their room. Join now?"** and joins with one click. Either side can **Forget** the other.
 5. The guest sees the host's library. For every video Hearth compares the **video ID** with the guest's own library:
    - **Ready**: the guest already has this exact file (same ID), so nothing is downloaded again, even across many sessions.
    - **Partial 40%**: part of it was downloaded before; Hearth resumes from where it stopped.
@@ -54,8 +54,9 @@ The two people are on **different networks** (different cities, different ISPs, 
 |---|---|---|
 | App framework | **Tauri 2** (Rust core) + **React + TypeScript** (Vite) UI | Small installer, low RAM, Rust does networking and file work at native speed |
 | Peer-to-peer link | **iroh** (QUIC) | Dials a peer by public key, does NAT hole punching, uses IPv6 when available (Jio/Airtel give IPv6, which sidesteps carrier NAT), end-to-end encrypted, falls back to a relay only when a direct path is impossible |
-| 6-digit code | **pkarr** record on the **Mainline (BitTorrent) DHT** | The code deterministically derives a key; the host publishes its iroh endpoint ID under that key, the joiner resolves it. No server of ours is involved |
-| Who can join | Host approves every join request | A stranger who guesses a code still cannot get in |
+| Invite | `hearth-` + base32 of the host's iroh endpoint ID (its public key) and a random 128-bit room secret | The guest dials the host's key directly, and QUIC's handshake proves it reached the real host, so nobody can stand in for them. The secret can't be guessed, and a new one is made for every room. No lookup service in between |
+| Who can join | Host approves every join request | Only someone with the current invite can even ask. One prompt at a time; a remembered person needs no invite |
+| Dropped connections | Ping every 2 s, lost after 8 s of silence | The guest reconnects by itself for up to a minute; the host keeps their seat and lets that same device back in with no prompt. Playback holds for both until they're back, and downloads carry on from where they stopped |
 | Video ID | **BLAKE3** of the whole file | Same file = same ID on both machines, so "already downloaded" is a simple lookup |
 | Integrity | BLAKE3 of every 1 MiB chunk, listed in the video manifest | Each chunk is verified as it arrives; corrupt or tampered data is thrown away and re-requested |
 | Transfer | Hearth's own chunk protocol on QUIC streams | Lets the downloader fetch exactly the chunks the player needs next, then fill the rest in the background. Downloads resume across sessions |
@@ -102,7 +103,8 @@ Hearth/
   src/              React + TypeScript UI
   src-tauri/        Rust core (Tauri app)
     src/library.rs  import, video IDs, manifests, partial downloads
-    src/net.rs      iroh endpoint, host/join, 6-digit code, chunk protocol
+    src/net.rs      iroh endpoint, host/join, reconnects, chunk protocol
+    src/invite.rs   room invites (host's endpoint ID + room secret)
     src/stream.rs   local HTTP range server used by the player
     src/profile.rs  the user's name
 ```
@@ -164,7 +166,9 @@ HEARTH_TEST_VIDEOS="C:/videos/sample.mkv" cargo test -- --nocapture
 ```
 
 - `tests/import.rs`: import, video ID, same file gives the same ID, library survives a restart.
-- `tests/session.rs`: real end-to-end run over the internet: code published on the DHT, the guest resolves it, iroh connection, join approval, library exchange, voice datagrams both ways, remembered-guest presence and rejoin without a code (and no answer for strangers), seeking into an undownloaded part, full download, byte-identical copy, "host ended the session".
+- `tests/scenarios.rs`: joining, refusing and reconnecting between several app cores at once (see Status).
+- `tests/resume_download.rs`: a download cut off twice still finishes and matches the host's hash.
+- `tests/session.rs`: real end-to-end run over the internet: joining with an invite, iroh connection, join approval, library exchange, voice datagrams both ways, remembered-guest presence and rejoin without an invite (and no answer for strangers), seeking into an undownloaded part, full download, byte-identical copy, "host ended the session".
 
 ## Branches
 
@@ -179,12 +183,14 @@ Working:
 - Custom window frame: no Windows title bar, Hearth's own top bar is the drag area with its own minimize / maximize / close (they fade out with the player controls during a video), a slim floating scrollbar inset from the window edge (drag it or click the track), top bar turns solid on scroll
 - One-line intro and name screen on first launch, Netflix-style home, library with posters and Ready / Partial / Not downloaded tags
 - Import by drag and drop or file picker, ffmpeg conversion (remux when possible, GPU encode otherwise), BLAKE3 video ID
-- Host with a 6-digit code (Mainline DHT), join, host approval, online / offline status, "host ended the session"
+- Host with an invite (endpoint ID + room secret), join, host approval, online / offline status, "host ended the session"
+- Failure handling, tested with real connections over the internet (`tests/scenarios.rs`): forged and old invites, a third person while the seat is taken, two people asking at the same moment, cancelling while the host decides, double clicks on Host and Join, broken and silent connections that reconnect by themselves, the host closing the room or vanishing, and downloads cut off twice that still finish byte-identical (`tests/resume_download.rs`)
+- Sync tested under bad networks (`src/sync.test.ts`, `npm test`): skewed clocks, delay and jitter, lost messages, dropouts, both people clicking at the same instant, plus 40 random sessions (`FUZZ_SEEDS=300 npm test` for more)
 - Same video ID on the guest's side = no download again, partial downloads resume
 - Play while downloading (playhead first, background fill, every chunk verified)
 - "<name> started <video>. Watch together?" prompt
 - Synced play / pause / seek from either side, drift correction, shared loading screen with name and %, "Start without <name>" for the host
-- Remembered friends and family: every install keeps one permanent device key, so its iroh ID never changes. A remembered person joins straight from the Home screen with no code or prompt. Live presence (online / hosting) over a separate small protocol that only answers trusted devices, checked every 15 s and pushed instantly when someone opens a room
+- Remembered friends and family: every install keeps one permanent device key, so its iroh ID never changes. A remembered person joins straight from the Home screen with no invite or prompt. Live presence (online / hosting) over a separate small protocol that only answers trusted devices, checked every 15 s and pushed instantly when someone opens a room
 - Voice chat: mic button in the room and the player (off until pressed, Windows / WebView asks for mic permission the first time), live level ring, speaking glow and volume for the other person, ~60 ms jitter buffer that drops old audio so the delay never grows
 
 Not done yet:
