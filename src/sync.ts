@@ -1,6 +1,6 @@
 // Watch-together sync.
 //
-// The host owns the clock. The shared "model" says which movie is open, whether it
+// The host owns the clock. The shared "model" says which video is open, whether it
 // is playing, and where the playhead was at a given host time. Both players (the
 // host's own too) follow the model; nobody's <video> is the source of truth.
 //
@@ -28,7 +28,7 @@ export type Model = {
   waitReason: "loading" | "absent" | null;
   waitName: string;
   waitPct: number;
-  solo: boolean; // host chose to continue without an absent partner
+  solo: boolean; // host chose to continue without an absent guest
   seq: number;
 };
 
@@ -190,7 +190,7 @@ export class SyncController {
     this.listeners.forEach((fn) => fn(m));
   }
 
-  /** Host: change the model and tell the partner. */
+  /** Host: change the model and tell the guest. */
   private update(patch: Partial<Model>) {
     const m = { ...this.model, ...patch, seq: this.model.seq + 1 };
     this.publish(m);

@@ -43,8 +43,8 @@ export default function Home({ name, base, library, partners, onJoinPartner, onF
       >
         <div className="hero-shade" />
         <div className="hero-content">
-          <h1>Movie night, together.</h1>
-          <p>Host a room from your own computer, or join your partner with their 6-digit code.</p>
+          <h1>Add videos to your library.</h1>
+          <p>Movies, shows or short clips. Then host a room from your computer, or join someone with their 6-digit code.</p>
           <div className="hero-actions">
             <button className="btn red big" onClick={onHost}>
               <Broadcast /> Host
@@ -58,7 +58,7 @@ export default function Home({ name, base, library, partners, onJoinPartner, onF
       </section>
 
       <div className="rows">
-        <h2 className="row-title">My movies</h2>
+        <h2 className="row-title">My library</h2>
         <div className="row">
           <ImportZone onImported={onImported} />
           {library.map((m) => (

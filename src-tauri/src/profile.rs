@@ -30,7 +30,7 @@ impl ProfileStore {
         self.current.lock().unwrap().name.clone()
     }
 
-    /// Name shown to the partner, never empty.
+    /// Name shown to the other person, never empty.
     pub fn display_name(&self) -> String {
         self.name().unwrap_or_else(|| "Someone".into())
     }

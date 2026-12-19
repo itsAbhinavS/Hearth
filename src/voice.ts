@@ -1,10 +1,10 @@
 // Voice chat.
 //
 // Mic → Chromium's echo cancellation / noise suppression / auto gain (same as a
-// Meet call, and it also cancels the movie sound this app is playing) → Opus at
-// 32 kbps in 20 ms frames (WebCodecs) → Rust → QUIC datagram to the partner.
+// Meet call, and it also cancels the video sound this app is playing) → Opus at
+// 32 kbps in 20 ms frames (WebCodecs) → Rust → QUIC datagram to the other person.
 //
-// Partner → Rust → Opus decode → small jitter buffer in an AudioWorklet → speakers.
+// Other person → Rust → Opus decode → small jitter buffer in an AudioWorklet → speakers.
 // Wire format of a frame: [seq: u16 big endian][opus packet].
 
 import { api, on } from "./api";
@@ -16,7 +16,7 @@ declare const MediaStreamTrackProcessor: {
 const SAMPLE_RATE = 48000;
 
 // Plays decoded audio with ~60 ms of buffering; drops old audio if it piles up so
-// the delay never creeps up during a long movie.
+// the delay never creeps up during a long video.
 const WORKLET = `
 class HearthVoiceOut extends AudioWorkletProcessor {
   constructor() {
@@ -107,7 +107,7 @@ export class VoiceController {
     );
     // Audio may only start after a click; resume on the next one if it was blocked.
     document.addEventListener("pointerdown", this.resume);
-    // Re-announce mic state now and then, so a partner who (re)joins knows it.
+    // Re-announce mic state now and then, so someone who (re)joins knows it.
     this.timers.push(window.setInterval(() => this.announce(), 4000));
     // Let the speaking glow fade out when nothing arrives.
     this.timers.push(

@@ -8,7 +8,7 @@ type Job = { title: string; stage: string; progress: number };
 
 const VIDEO_EXT = ["mp4", "mkv", "avi", "mov", "m4v", "webm", "wmv", "flv", "ts", "mpg", "mpeg"];
 
-/** The "+" tile: drag a movie anywhere on the window, or click to pick one. */
+/** The "+" tile: drag a video anywhere on the window, or click to pick one. */
 export default function ImportZone({ onImported }: { onImported: () => void }) {
   const [over, setOver] = useState(false);
   const [jobs, setJobs] = useState<Record<string, Job>>({});
@@ -102,9 +102,9 @@ export default function ImportZone({ onImported }: { onImported: () => void }) {
       {ffmpeg !== "ok" ? (
         <div className="dropzone" style={{ cursor: "default" }}>
           <div>
-            <b style={{ color: "#fff" }}>One-time setup to add movies</b>
+            <b style={{ color: "#fff" }}>One-time setup to add videos</b>
             <p style={{ margin: "6px 0 12px" }}>
-              Hearth uses ffmpeg (free) to get movies ready for streaming. Only the host needs it.
+              Hearth uses ffmpeg (free) to get videos ready for streaming. Only the host needs it.
             </p>
             {ffmpeg === "installing" ? (
               <span>
@@ -124,7 +124,9 @@ export default function ImportZone({ onImported }: { onImported: () => void }) {
           <span className="plus">
             <Plus />
           </span>
-          Drop a movie here or click to add
+          Drop a video or clip here
+          <br />
+          or click to add
           {error && <p className="error" style={{ marginTop: 8 }}>{error}</p>}
         </div>
       </div>

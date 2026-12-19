@@ -11,7 +11,7 @@ export type MovieInfo = {
   hasThumb: boolean;
 };
 
-/** A trusted partner, as last checked. */
+/** A remembered person, as last checked. */
 export type PartnerStatus = { id: string; name: string; online: boolean; hosting: boolean; busy: boolean };
 
 export type BufferStatus = { ahead: number; progress: number };

@@ -56,7 +56,7 @@ export default function OverlayScrollbar({ target }: { target: RefObject<HTMLEle
       poke();
     };
     el.addEventListener("scroll", onScroll, { passive: true });
-    // Content grows when posters load, movies are added, partners appear…
+    // Content grows when posters load, videos are added, people appear…
     const ro = new ResizeObserver(update);
     ro.observe(el);
     Array.from(el.children).forEach((c) => ro.observe(c));

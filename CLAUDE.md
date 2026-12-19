@@ -1,13 +1,13 @@
 # Hearth
 
-Desktop app for two people in different places to watch a movie from the host's own computer in sync, with voice chat. No server: the host's PC is the host. README.md has the full design; this file holds the rules for working on the code.
+Desktop app for friends and family in different places to watch videos (movies, shows, clips, anything) from the host's own computer in sync, with voice chat. No server: the host's PC is the host. README.md has the full design; this file holds the rules for working on the code.
 
 ## Stack
 
 - Tauri 2 desktop app: Rust core in `src-tauri/`, React 19 + TypeScript + Vite UI in `src/`
 - P2P: iroh (QUIC) with the ALPN `hearth/1`. The 6-digit room code finds the host through a pkarr record on the Mainline DHT.
-- Identity and trust: one permanent ed25519 key per install (`identity.key`, `src-tauri/src/partners.rs`). Remembered partners are in `partners.json`. A second ALPN, `hearth/presence/1`, reports online / hosting status, and only to trusted devices.
-- Movies: converted with ffmpeg to H.264/AAC MP4 with faststart. A movie's ID is the BLAKE3 hash of the file. Files are split into 1 MiB chunks, each with its own hash.
+- Identity and trust: one permanent ed25519 key per install (`identity.key`, `src-tauri/src/partners.rs`). Remembered friends and family are in `partners.json`. A second ALPN, `hearth/presence/1`, reports online / hosting status, and only to trusted devices.
+- Videos: converted with ffmpeg to H.264/AAC MP4 with faststart. A video's ID is the BLAKE3 hash of the file. Files are split into 1 MiB chunks, each with its own hash.
 - Downloads use Hearth's own chunk protocol (`src-tauri/src/net.rs`), fetching the chunks at the playhead first. Playback goes through a local axum range server (`src-tauri/src/stream.rs`).
 - Sync: the host holds the playback state (`src/sync.ts`).
 - Voice: the mic is captured in the WebView with echo cancellation, noise suppression and auto gain. It's encoded to Opus with WebCodecs and sent as QUIC datagrams (`src/voice.ts`).
@@ -23,6 +23,11 @@ Desktop app for two people in different places to watch a movie from the host's 
 - No emoji or Unicode symbols used as icons (▶, ❚❚, ⛶, 🎙️ and so on).
 - The one non-Phosphor graphic is Hearth's own flame mark (from `src-tauri/app-icon.svg`), drawn beside the wordmark by `src/components/Logo.tsx`. Use `<Logo />` wherever the name appears.
 - To find an icon, search phosphoricons.com and use its PascalCase name, e.g. `Play`, `Microphone`, `CornersOut`.
+
+## Wording
+
+- Hearth is for **friends and family**. Never write "partner" (or couple / lover) in UI text, comments or docs: use the person's name, "guest" / "host" for room roles, or "friends and family" / "remembered people". Code names such as `partners.rs`, `PartnerStatus` and the `partner-presence` event stay as they are.
+- Hearth plays **any video**, not only movies. Say "video", "clip" or "library" in UI text, comments and docs ("My library", "Drop a video or clip here"). `MovieInfo`, `movieId` and the `/movie/` route are code names and stay.
 
 ## Look
 

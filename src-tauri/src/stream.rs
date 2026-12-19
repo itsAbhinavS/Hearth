@@ -1,7 +1,7 @@
 //! Local HTTP server the player reads from (127.0.0.1 only).
 //!
 //! The <video> element asks for byte ranges. If the bytes are on disk we send them
-//! straight away. If not (partner still downloading) we tell the downloader to fetch
+//! straight away. If not (guest still downloading) we tell the downloader to fetch
 //! that part next and send it as soon as it lands. That is what makes
 //! "play while downloading" work, just like a YouTube video loading as it plays.
 
@@ -64,7 +64,7 @@ fn parse_range(headers: &HeaderMap, size: u64) -> Option<(u64, u64)> {
 }
 
 async fn movie(State(ctx): State<Ctx>, Path(id): Path<String>, headers: HeaderMap) -> Response {
-    // Partner side: make sure the download is running before we start waiting on it.
+    // Guest side: make sure the download is running before we start waiting on it.
     if !ctx.library.is_complete(&id) {
         if let Err(e) = ctx.net.ensure_download(&id).await {
             return (StatusCode::SERVICE_UNAVAILABLE, e.to_string()).into_response();
@@ -121,7 +121,7 @@ async fn wait_for_chunk(ctx: &Ctx, id: &str, chunk: u32) -> anyhow::Result<()> {
             return Ok(());
         }
         if !ctx.library.has(id) {
-            anyhow::bail!("movie removed");
+            anyhow::bail!("video removed");
         }
         ctx.net.set_playhead(id, chunk);
         if tokio::time::timeout(Duration::from_secs(10), rx.changed()).await.is_err() {

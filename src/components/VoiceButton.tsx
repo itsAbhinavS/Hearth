@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { VoiceController, VoiceState } from "../voice";
 import { Microphone, MicrophoneSlash, SpeakerHigh } from "../icons";
 
-/** Mic on/off with a live level ring, plus the partner's speaking glow. */
+/** Mic on/off with a live level ring, plus the other person's speaking glow. */
 export default function VoiceButton({ voice, partnerName }: { voice: VoiceController; partnerName: string | null }) {
   const [s, setS] = useState<VoiceState>(voice.state);
   const [showVol, setShowVol] = useState(false);
@@ -30,7 +30,7 @@ export default function VoiceButton({ voice, partnerName }: { voice: VoiceContro
               value={s.partnerVolume}
               onClick={(e) => e.stopPropagation()}
               onChange={(e) => voice.setPartnerVolume(Number(e.target.value))}
-              title="Partner's voice volume"
+              title={`${partnerName}'s volume`}
             />
           )}
         </span>

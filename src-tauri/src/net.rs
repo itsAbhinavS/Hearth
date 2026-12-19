@@ -1,13 +1,13 @@
 //! Host / join over iroh.
 //!
-//! One QUIC connection per session. The first bi-directional stream the partner opens
+//! One QUIC connection per session. The first bi-directional stream the guest opens
 //! is the control stream (hello, library, sync messages). Every other stream the
-//! partner opens is a single request (manifest, chunks, poster) answered by the host.
+//! guest opens is a single request (manifest, chunks, poster) answered by the host.
 //! QUIC streams don't block each other, so chunk downloads never delay sync messages.
 //!
 //! The endpoint lives as long as the app and always has the same EndpointId (see
 //! partners.rs). Besides sessions it answers a tiny presence protocol, only for
-//! trusted partners, so each app can show whether the other is online or hosting.
+//! remembered people, so each app can show whether the other is online or hosting.
 
 use std::{
     collections::{HashMap, HashSet},
@@ -50,7 +50,7 @@ enum Ctrl {
     Welcome {
         host_name: String,
         library: Vec<MovieSummary>,
-        /// The host remembered this partner, so they can come back without a code.
+        /// The host remembered this guest, so they can come back without a code.
         #[serde(default)]
         trusted: bool,
     },
@@ -190,7 +190,7 @@ impl Net {
 
     pub async fn host(self: &Arc<Self>, my_name: String) -> Result<String> {
         self.leave().await;
-        // Wait for the home relay so the partner can always reach us.
+        // Wait for the home relay so a guest can always reach us.
         let _ = tokio::time::timeout(Duration::from_secs(10), self.endpoint.online()).await;
 
         let code = rendezvous::new_code();
@@ -203,7 +203,7 @@ impl Net {
             my_name,
             peer: None,
         };
-        // Let trusted partners know straight away, instead of at their next check.
+        // Let remembered people know straight away, instead of at their next check.
         let net = self.clone();
         tokio::spawn(async move {
             net.partners_status().await;
@@ -240,7 +240,7 @@ impl Net {
             return Ok(());
         }
 
-        // A trusted partner comes straight in; anyone else needs the host's OK.
+        // A remembered person comes straight in; anyone else needs the host's OK.
         let (accepted, trusted) = if self.partners.is_trusted(&partner_id) {
             self.partners.remember(&partner_id, &name);
             (true, true)
@@ -286,7 +286,7 @@ impl Net {
         (self.emit)("peer", json!({ "name": name, "online": true }));
         self.spawn_voice_reader(conn.clone(), epoch);
 
-        // Requests from the partner (chunks, manifests, posters).
+        // Requests from the guest (chunks, manifests, posters).
         let net = self.clone();
         let req_conn = conn.clone();
         tokio::spawn(async move {
@@ -315,7 +315,7 @@ impl Net {
         Ok(())
     }
 
-    /// The host's answer to a join request. `remember` lets this partner come back
+    /// The host's answer to a join request. `remember` lets this guest come back
     /// later without a code or another prompt.
     pub fn answer_join(&self, accept: bool, remember: bool) {
         if let Some(tx) = self.pending_join.lock().unwrap().take() {
@@ -337,7 +337,7 @@ impl Net {
             }
             Req::Chunks { id, start, count } => {
                 if !lib.is_complete(&id) {
-                    bail!("not a complete movie");
+                    bail!("not a complete video");
                 }
                 for i in start..start.saturating_add(count.min(16)) {
                     let lib = lib.clone();
@@ -365,9 +365,9 @@ impl Net {
         self.join_id(id, my_name).await
     }
 
-    /// Join a trusted partner's room directly, no code needed.
+    /// Join a remembered person's room directly, no code needed.
     pub async fn join_partner(self: &Arc<Self>, id: &str, my_name: String) -> Result<JoinInfo> {
-        let id = EndpointId::from_str(id).context("Unknown partner")?;
+        let id = EndpointId::from_str(id).context("This person isn't remembered on this device")?;
         self.leave().await;
         self.join_id(id, my_name).await
     }
@@ -421,7 +421,7 @@ impl Net {
         Ok(JoinInfo { host_name })
     }
 
-    /// The host's library as the partner sees it, with what they already have locally.
+    /// The host's library as the guest sees it, with what they already have locally.
     pub async fn remote_library(&self) -> Vec<MovieInfo> {
         let s = self.session.lock().await;
         let Session::Guest { remote, .. } = &*s else {
@@ -457,7 +457,7 @@ impl Net {
         Ok((send, recv))
     }
 
-    /// Start (or keep going) downloading a movie from the host. Safe to call repeatedly.
+    /// Start (or keep going) downloading a video from the host. Safe to call repeatedly.
     pub async fn ensure_download(self: &Arc<Self>, id: &str) -> Result<()> {
         if self.library.is_complete(id) {
             return Ok(());
@@ -470,7 +470,7 @@ impl Net {
         if !self.library.has(id) {
             let (_s, mut recv) = Self::request(&conn, &Req::Manifest { id: id.to_string() }).await?;
             let m: Option<Manifest> = serde_json::from_slice(&read_frame(&mut recv).await?)?;
-            let m = m.context("The host doesn't have this movie any more")?;
+            let m = m.context("The host doesn't have this video any more")?;
             if m.id != id {
                 bail!("host sent the wrong manifest");
             }
@@ -597,8 +597,8 @@ impl Net {
     // ------------------------------------------------------------------ voice
     //
     // Voice frames (Opus, 20 ms each, ~80-120 bytes) go as QUIC datagrams on the same
-    // connection as the movie. Datagrams are never retransmitted or queued behind
-    // movie chunks: a late voice frame is useless, so it is simply dropped.
+    // connection as the video. Datagrams are never retransmitted or queued behind
+    // video chunks: a late voice frame is useless, so it is simply dropped.
 
     fn spawn_voice_reader(self: &Arc<Self>, conn: Connection, epoch: u64) {
         let net = self.clone();
@@ -609,7 +609,7 @@ impl Net {
                     break;
                 }
                 if first {
-                    tracing::info!("voice: receiving from partner");
+                    tracing::info!("voice: receiving from the other side");
                     first = false;
                 }
                 (net.emit)("voice", json!(frame.to_vec()));
@@ -649,7 +649,7 @@ impl Net {
         Ok(())
     }
 
-    /// Host only: tell the partner the library changed (after an import).
+    /// Host only: tell the guest the library changed (after an import).
     pub async fn library_changed(&self) {
         let s = self.session.lock().await;
         if let Session::Hosting { peer: Some(p), .. } = &*s {
@@ -711,7 +711,7 @@ impl Net {
         self.endpoint.close().await;
     }
 
-    // ------------------------------------------------------------------ partners
+    // ------------------------------------------------------------ remembered people
 
     pub fn partners(&self) -> Vec<Partner> {
         self.partners.list()
@@ -734,7 +734,7 @@ impl Net {
         }
     }
 
-    /// Check every trusted partner at once. Each check also tells them our status,
+    /// Check every remembered person at once. Each check also tells them our status,
     /// so both apps update. Results also go out as `partner-presence` events.
     pub async fn partners_status(&self) -> Vec<PartnerStatus> {
         let list = self.partners.list();
@@ -771,7 +771,7 @@ impl Net {
         status
     }
 
-    /// A partner checking on us. Strangers get nothing, not even our name.
+    /// A remembered person checking on us. Strangers get nothing, not even our name.
     async fn answer_presence(&self, conn: Connection) -> Result<()> {
         let id = conn.remote_id();
         if !self.partners.is_trusted(&id) {

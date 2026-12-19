@@ -20,7 +20,7 @@ type Props = {
   me: string;
   session: Session;
   voice: VoiceController | null;
-  /** Remembered partners, who can join without the code. */
+  /** Remembered people, who can join without the code. */
   partnerNames: string[];
   base: string;
   movies: MovieInfo[];
@@ -76,13 +76,13 @@ export default function Room({ me, session, voice, partnerNames, base, movies, o
           {session.guestName ? (
             <Person
               name={session.guestName}
-              role={isHost ? "Partner" : "You"}
+              role={isHost ? "Guest" : "You"}
               online={isHost ? session.partnerOnline : true}
               color="blue"
             />
           ) : (
             <span className="muted" style={{ fontSize: 13 }}>
-              Waiting for your partner…
+              Waiting for someone to join…
             </span>
           )}
           {voice && (session.partnerOnline || !isHost) && (
@@ -106,24 +106,24 @@ export default function Room({ me, session, voice, partnerNames, base, movies, o
           <p>
             {isHost
               ? session.guestName
-                ? `${session.guestName} can see your movies. Pick one to watch together.`
+                ? `${session.guestName} can see your library. Pick something to watch together.`
                 : partnerNames.length
                   ? `${partnerNames.join(" or ")} can join straight from their Home screen. For anyone else, send the code ${session.code}.`
-                  : `Send the code ${session.code} to your partner.`
-              : "Pick a movie. It plays while it downloads, and stays on your computer for next time."}
+                  : `Send the code ${session.code} to whoever you're watching with.`
+              : "Pick a video. It plays while it downloads, and stays on your computer for next time."}
           </p>
         </div>
       </section>
 
       <div className="rows">
-        <h2 className="row-title">{isHost ? "Our movies" : `${session.hostName}'s movies`}</h2>
+        <h2 className="row-title">{isHost ? "Our library" : `${session.hostName}'s library`}</h2>
         <div className="row">
           {isHost && <ImportZone onImported={onImported} />}
           {movies.map((m) => (
             <MovieCard key={m.id} movie={m} base={base} onClick={() => onPick(m)} />
           ))}
         </div>
-        {!isHost && movies.length === 0 && <p className="empty">{session.hostName} hasn't added any movies yet.</p>}
+        {!isHost && movies.length === 0 && <p className="empty">{session.hostName} hasn't added any videos yet.</p>}
       </div>
     </div>
   );

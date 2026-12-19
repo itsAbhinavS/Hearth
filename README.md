@@ -1,48 +1,48 @@
 # Hearth
 
-Watch movies together from two different places, as if you were on the same couch.
+Watch videos together with friends and family in different places, as if you were on the same couch.
 
-Hearth is a desktop app for two people (for example a couple in two different states) to watch a movie that sits on **one person's own computer**, together and in sync, while talking over voice. There is no streaming service and no central server holding the movie. The person who has the movie **hosts a session on their own machine**, the other person joins with a **6-digit code**, and the movie is streamed to them peer-to-peer while it is being downloaded, the way a YouTube video plays while it loads.
+Hearth is a desktop app for friends and family in different places to watch a video that sits on **one person's own computer** (a movie, a show, a home video, a short clip, anything), together and in sync, while talking over voice. There is no streaming service and no central server holding the video. The person who has it **hosts a session on their own machine**, the other person joins with a **6-digit code**, and the video is streamed to them peer-to-peer while it is being downloaded, the way a YouTube video plays while it loads.
 
 ## Screenshots
 
-![Home screen with the movie library and a remembered partner](docs/screenshots/home.jpg)
+![Home screen with the library and a remembered friend](docs/screenshots/home.jpg)
 
 | | |
 |---|---|
-| ![Intro screen on first launch](docs/screenshots/welcome.jpg) | ![The host lets the partner in, with Remember ticked](docs/screenshots/join-request.jpg) |
-| **First launch.** A one-line welcome, then just a name. No account. | **Join request.** The host decides who gets in. Remember makes them a trusted partner. |
-| ![Room as the host, with the room code and both people online](docs/screenshots/room.jpg) | ![Partner's home when the host opens their room](docs/screenshots/partner-home.jpg) |
-| **Room.** The code, who's here, voice and the shared library. | **Trusted partner.** No code next time: Hearth says the room is open, one click to join. |
-| ![Shared loading screen while the partner is still downloading](docs/screenshots/loading.jpg) | ![The player with synced controls](docs/screenshots/player.jpg) |
-| **Shared loading screen.** Both wait while the partner's download catches up. | **Player.** Play, pause and seek stay in sync, controls fade while watching. |
+| ![Intro screen on first launch](docs/screenshots/welcome.jpg) | ![The host lets a friend in, with Remember ticked](docs/screenshots/join-request.jpg) |
+| **First launch.** A one-line welcome, then just a name. No account. | **Join request.** The host decides who gets in. Remember makes them a trusted contact. |
+| ![Room as the host, with the room code and both people online](docs/screenshots/room.jpg) | ![A friend's Home screen when the host opens their room](docs/screenshots/partner-home.jpg) |
+| **Room.** The code, who's here, voice and the shared library. | **Remembered friends.** No code next time: Hearth says the room is open, one click to join. |
+| ![Shared loading screen while the guest is still downloading](docs/screenshots/loading.jpg) | ![The player with synced controls](docs/screenshots/player.jpg) |
+| **Shared loading screen.** Both wait while the guest's download catches up. | **Player.** Play, pause and seek stay in sync, controls fade while watching. |
 
-The movies in these screenshots are abstract test clips made with ffmpeg.
+The videos in these screenshots are abstract test clips made with ffmpeg.
 
 ---
 
 ## The idea in plain words
 
 1. Both people install Hearth. On first launch it asks **"What should we call you?"** and only a name is stored (no account, no login).
-2. The host drags a movie (say *Titanic*) into Hearth.
+2. The host drags a video (a movie, a home video, a clip) into Hearth.
    - Hearth makes **its own copy** in the app's library folder. The original file is never touched or moved.
-   - Hearth gives that copy a **movie ID**: the BLAKE3 hash of the file. The title is just a label; the ID is what identifies the movie.
-3. The host clicks **Host**. Hearth shows a **6-digit code**. The host sends it to the partner (WhatsApp, call, anything).
-4. The partner clicks **Join**, types the code, and the host gets **"<name> wants to join. Accept?"**. After accepting, both are in the room. The host's name is shown at the top right with an online dot, and so is the partner's.
-   - **Remember** (ticked by default on the accept prompt) makes them trusted partners. Next time there's no code and no prompt: each Home screen shows the other with a live status (**Online**, **Hosting now**, **Offline**), and when the host opens a room the partner gets **"<name> opened their room. Join now?"** and joins with one click. Either side can **Forget** the other.
-5. The partner sees the host's library. For every movie Hearth compares the **movie ID** with the partner's own library:
-   - **Ready**: the partner already has this exact file (same ID), so nothing is downloaded again, even across many sessions.
+   - Hearth gives that copy a **video ID**: the BLAKE3 hash of the file. The title is just a label; the ID is what identifies the video.
+3. The host clicks **Host**. Hearth shows a **6-digit code**. The host sends it to whoever they're watching with (WhatsApp, call, anything).
+4. The guest clicks **Join**, types the code, and the host gets **"<name> wants to join. Accept?"**. After accepting, both are in the room. The host's name is shown at the top right with an online dot, and so is the guest's.
+   - **Remember** (ticked by default on the accept prompt) remembers each other. Next time there's no code and no prompt: each Home screen shows the other with a live status (**Online**, **Hosting now**, **Offline**), and when the host opens a room the other person gets **"<name> opened their room. Join now?"** and joins with one click. Either side can **Forget** the other.
+5. The guest sees the host's library. For every video Hearth compares the **video ID** with the guest's own library:
+   - **Ready**: the guest already has this exact file (same ID), so nothing is downloaded again, even across many sessions.
    - **Partial 40%**: part of it was downloaded before; Hearth resumes from where it stopped.
    - **Not downloaded**: it will be streamed and saved as it plays.
-6. Either person presses **Play**. The other person gets **"<name> started Titanic. Watch together?"**, opens it, and lands at the same position.
-7. While watching, the movie keeps downloading in the background, **playhead first**. Every piece that arrives is saved, so by the end of the movie the partner has the full copy.
+6. Either person presses **Play**. The other person gets **"<name> started <video>. Watch together?"**, opens it, and lands at the same position.
+7. While watching, the video keeps downloading in the background, **playhead first**. Every piece that arrives is saved, so by the end the guest has the full copy.
 8. Either person can play, pause and seek. The other side follows.
-9. If the partner's download falls behind the playback, **both players pause** and show a loading screen:
-   - Host sees: *"<partner> is still loading… 63%. Please wait."*
-   - Partner sees: *"Loading from <host>'s device… 63%."*
+9. If the guest's download falls behind the playback, **both players pause** and show a loading screen:
+   - Host sees: *"<guest> is still loading… 63%. Please wait."*
+   - Guest sees: *"Loading from <host>'s device… 63%."*
    Both resume together once there is enough buffered.
-10. When the host ends the session, the partner goes back to the home screen. Their downloaded (or partly downloaded) movie stays on their machine for next time.
-11. Voice chat runs inside the app over the same connection (headphones are needed, otherwise the movie sound from the speakers goes back into the mic).
+10. When the host ends the session, the guest goes back to the home screen. Their downloaded (or partly downloaded) video stays on their machine for next time.
+11. Voice chat runs inside the app over the same connection (headphones are needed, otherwise the video sound from the speakers goes back into the mic).
 
 The two people are on **different networks** (different cities, different ISPs, mobile data or broadband). Hearth connects them directly.
 
@@ -56,16 +56,16 @@ The two people are on **different networks** (different cities, different ISPs, 
 | Peer-to-peer link | **iroh** (QUIC) | Dials a peer by public key, does NAT hole punching, uses IPv6 when available (Jio/Airtel give IPv6, which sidesteps carrier NAT), end-to-end encrypted, falls back to a relay only when a direct path is impossible |
 | 6-digit code | **pkarr** record on the **Mainline (BitTorrent) DHT** | The code deterministically derives a key; the host publishes its iroh endpoint ID under that key, the joiner resolves it. No server of ours is involved |
 | Who can join | Host approves every join request | A stranger who guesses a code still cannot get in |
-| Movie ID | **BLAKE3** of the whole file | Same file = same ID on both machines, so "already downloaded" is a simple lookup |
-| Integrity | BLAKE3 of every 1 MiB chunk, listed in the movie manifest | Each chunk is verified as it arrives; corrupt or tampered data is thrown away and re-requested |
+| Video ID | **BLAKE3** of the whole file | Same file = same ID on both machines, so "already downloaded" is a simple lookup |
+| Integrity | BLAKE3 of every 1 MiB chunk, listed in the video manifest | Each chunk is verified as it arrives; corrupt or tampered data is thrown away and re-requested |
 | Transfer | Hearth's own chunk protocol on QUIC streams | Lets the downloader fetch exactly the chunks the player needs next, then fill the rest in the background. Downloads resume across sessions |
-| Import | **ffmpeg** | Normalises every movie into a streaming-friendly MP4 (H.264 + AAC, moov at the front). Remux only when the codecs are already right (seconds), re-encode otherwise |
+| Import | **ffmpeg** | Normalises every video into a streaming-friendly MP4 (H.264 + AAC, moov at the front). Remux only when the codecs are already right (seconds), re-encode otherwise |
 | Player | HTML5 `<video>` inside the app, custom controls | Full control over play, pause, seek, buffering and the sync overlay |
 | Icons | [Phosphor Icons](https://github.com/phosphor-icons/homepage) (`@phosphor-icons/react`), **fill** weight only | MIT, free for commercial use, one consistent set. Rules in CLAUDE.md |
 | Play while downloading | Local HTTP range server in the Rust core (`127.0.0.1`) | The player asks for byte ranges; the core serves them from disk or fetches those chunks from the host first |
 | Sync | Host is the clock | Every play/pause/seek goes through the host. Small drift is corrected by nudging playback speed, big drift by seeking |
-| Voice | Mic captured in the WebView with Chromium echo cancellation, noise suppression and auto gain, Opus 32 kbps / 20 ms frames (WebCodecs), sent as **QUIC datagrams** on the same connection | Same voice processing as a Meet call (and it cancels the movie sound the app plays), no extra native libraries, and datagrams are never queued behind movie data or retransmitted late |
-| Distribution | Installer `.exe` on GitHub Releases + Tauri updater | Partner downloads once, updates arrive automatically |
+| Voice | Mic captured in the WebView with Chromium echo cancellation, noise suppression and auto gain, Opus 32 kbps / 20 ms frames (WebCodecs), sent as **QUIC datagrams** on the same connection | Same voice processing as a Meet call (and it cancels the video sound the app plays), no extra native libraries, and datagrams are never queued behind video data or retransmitted late |
+| Distribution | Installer `.exe` on GitHub Releases + Tauri updater | Friends and family download once, updates arrive automatically |
 
 ### Shared buffering rules
 
@@ -77,7 +77,7 @@ The two people are on **different networks** (different cities, different ISPs, 
 ### Network notes
 
 - Most home connections connect directly. When both sides are behind strict mobile NAT, iroh routes traffic through a relay (n0's public relays by default). It works but is slower; a self-hosted `iroh-relay` can be added later if needed.
-- Movies are kept around 5 Mbps so a normal home upload (10 Mbps+) can stream 1080p smoothly. Host upload speed is the real limit.
+- Videos are kept around 5 Mbps so a normal home upload (10 Mbps+) can stream 1080p smoothly. Host upload speed is the real limit.
 
 ---
 
@@ -88,10 +88,10 @@ Netflix-inspired dark cinema look, but with Hearth's own identity (no Netflix lo
 - Background `#141414`, accent red `#E50914`, white text, **Inter** font.
 - **HEARTH** wordmark in red.
 - Screens:
-  1. **Welcome**: "What should we call you?"
+  1. **Welcome**: a one-line intro, then "What should we call you?"
   2. **Home**: big **Host** and **Join** buttons.
-  3. **Room**: top bar with host and partner names and online dots, library as poster rows with Ready / Partial / Not downloaded tags, drag-and-drop to import.
-  4. **Player**: full screen, custom red controls, partner status, the shared loading overlay.
+  3. **Room**: top bar with host and guest names and online dots, library as poster rows with Ready / Partial / Not downloaded tags, drag-and-drop to import.
+  4. **Player**: full screen, custom red controls, the other person's status, the shared loading overlay.
 
 ---
 
@@ -101,7 +101,7 @@ Netflix-inspired dark cinema look, but with Hearth's own identity (no Netflix lo
 Hearth/
   src/              React + TypeScript UI
   src-tauri/        Rust core (Tauri app)
-    src/library.rs  import, movie IDs, manifests, partial downloads
+    src/library.rs  import, video IDs, manifests, partial downloads
     src/net.rs      iroh endpoint, host/join, 6-digit code, chunk protocol
     src/stream.rs   local HTTP range server used by the player
     src/profile.rs  the user's name
@@ -114,11 +114,11 @@ App data (library, manifests, name) lives in `%APPDATA%/Hearth`. Set `HEARTH_DAT
 1. Download `Hearth_<version>_x64-setup.exe` and run it. It installs for the current user only, so no admin rights are needed.
 2. Windows shows **"Windows protected your PC"** because the installer isn't code-signed yet. Click **More info → Run anyway** (once).
 3. First launch: Hearth asks for your name.
-4. **Host only:** the first time you add a movie, Hearth offers **Install ffmpeg** (free, one click, uses winget). The partner never needs it.
-5. The first time you host, Windows Firewall may ask to allow Hearth on the network. Allow it, otherwise your partner can't connect directly.
+4. **Host only:** the first time you add a video, Hearth offers **Install ffmpeg** (free, one click, uses winget). Guests never need it.
+5. The first time you host, Windows Firewall may ask to allow Hearth on the network. Allow it, otherwise others can't connect to you directly.
 6. The first time you turn the mic on, Hearth asks for microphone permission.
 
-ffmpeg isn't bundled: the full build is ~230 MB per program, and only the host needs it, so bundling it would make the partner's download ~20x bigger for nothing.
+ffmpeg isn't bundled: the full build is ~230 MB per program, and only the host needs it, so bundling it would make everyone else's download ~20x bigger for nothing.
 
 ### Building the installer
 
@@ -163,8 +163,8 @@ cd src-tauri
 HEARTH_TEST_VIDEOS="C:/videos/sample.mkv" cargo test -- --nocapture
 ```
 
-- `tests/import.rs`: import, movie ID, same file gives the same ID, library survives a restart.
-- `tests/session.rs`: real end-to-end run over the internet: code published on the DHT, partner resolves it, iroh connection, join approval, library exchange, voice datagrams both ways, trusted partner presence and rejoin without a code (and no answer for strangers), seeking into an undownloaded part, full download, byte-identical copy, "host ended the session".
+- `tests/import.rs`: import, video ID, same file gives the same ID, library survives a restart.
+- `tests/session.rs`: real end-to-end run over the internet: code published on the DHT, the guest resolves it, iroh connection, join approval, library exchange, voice datagrams both ways, remembered-guest presence and rejoin without a code (and no answer for strangers), seeking into an undownloaded part, full download, byte-identical copy, "host ended the session".
 
 ## Branches
 
@@ -176,19 +176,19 @@ HEARTH_TEST_VIDEOS="C:/videos/sample.mkv" cargo test -- --nocapture
 
 Working:
 
-- Custom window frame: no Windows title bar, Hearth's own top bar is the drag area with its own minimize / maximize / close (they fade out with the player controls during a movie), a slim floating scrollbar inset from the window edge (drag it or click the track), top bar turns solid on scroll
-- Name screen, Netflix-style home, library with posters and Ready / Partial / Not downloaded tags
-- Import by drag and drop or file picker, ffmpeg conversion (remux when possible, GPU encode otherwise), BLAKE3 movie ID
+- Custom window frame: no Windows title bar, Hearth's own top bar is the drag area with its own minimize / maximize / close (they fade out with the player controls during a video), a slim floating scrollbar inset from the window edge (drag it or click the track), top bar turns solid on scroll
+- One-line intro and name screen on first launch, Netflix-style home, library with posters and Ready / Partial / Not downloaded tags
+- Import by drag and drop or file picker, ffmpeg conversion (remux when possible, GPU encode otherwise), BLAKE3 video ID
 - Host with a 6-digit code (Mainline DHT), join, host approval, online / offline status, "host ended the session"
-- Same movie ID on the partner's side = no download again, partial downloads resume
+- Same video ID on the guest's side = no download again, partial downloads resume
 - Play while downloading (playhead first, background fill, every chunk verified)
-- "<name> started <movie>. Watch together?" prompt
+- "<name> started <video>. Watch together?" prompt
 - Synced play / pause / seek from either side, drift correction, shared loading screen with name and %, "Start without <name>" for the host
-- Trusted partner reconnect: every install keeps one permanent device key, so its iroh ID never changes. A remembered partner joins straight from the Home screen with no code or prompt. Live presence (online / hosting) over a separate small protocol that only answers trusted devices, checked every 15 s and pushed instantly when someone opens a room
-- Voice chat: mic button in the room and the player (off until pressed, Windows / WebView asks for mic permission the first time), live level ring, partner speaking glow, partner volume, ~60 ms jitter buffer that drops old audio so the delay never grows
+- Remembered friends and family: every install keeps one permanent device key, so its iroh ID never changes. A remembered person joins straight from the Home screen with no code or prompt. Live presence (online / hosting) over a separate small protocol that only answers trusted devices, checked every 15 s and pushed instantly when someone opens a room
+- Voice chat: mic button in the room and the player (off until pressed, Windows / WebView asks for mic permission the first time), live level ring, speaking glow and volume for the other person, ~60 ms jitter buffer that drops old audio so the delay never grows
 
 Not done yet:
 
-1. Posters for movies the partner hasn't downloaded yet
+1. Posters for videos the guest hasn't downloaded yet
 2. Subtitles
 3. Publish the installer on GitHub Releases + auto update

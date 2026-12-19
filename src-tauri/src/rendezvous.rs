@@ -3,7 +3,7 @@
 //! The code deterministically derives an ed25519 key. The host signs a small DNS
 //! packet with it ("_hearth TXT id=<iroh endpoint id>") and publishes it to the
 //! Mainline DHT (the BitTorrent DHT, millions of nodes, nobody owns it) and to the
-//! public pkarr relays as a fast path. The partner derives the same key from the code
+//! public pkarr relays as a fast path. The guest derives the same key from the code
 //! and looks it up. No server of ours is involved.
 //!
 //! Anyone who knows the code can find the host's endpoint id, which is why the host

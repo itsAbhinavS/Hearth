@@ -11,7 +11,7 @@ import { Model, SyncController } from "./sync";
 import { VoiceController } from "./voice";
 import { Play, SignIn } from "./icons";
 
-/** How often the Home screen checks on remembered partners. */
+/** How often the Home screen checks on remembered people. */
 const PARTNER_CHECK_MS = 15000;
 
 type Screen = "loading" | "welcome" | "home" | "room";
@@ -56,7 +56,7 @@ export default function App() {
     [],
   );
 
-  // A status update for one partner (from our own check or from theirs).
+  // A status update for one remembered person (from our own check or from theirs).
   const partnerSeen = useCallback((st: PartnerStatus) => {
     const view = { ...st, checked: true };
     setPartners((list) => list.map((p) => (p.id === st.id ? view : p)));
@@ -112,7 +112,7 @@ export default function App() {
     return () => subs.forEach((s) => s.then((f) => f()));
   }, [refreshLibrary, refreshRemote, loadPartners, partnerSeen]);
 
-  // Check on remembered partners while we're on Home. Each check also tells them our
+  // Check on remembered people while we're on Home. Each check also tells them our
   // status. Results come back as partner-presence events.
   const onHome = screen === "home" && !session;
   useEffect(() => {
@@ -137,10 +137,10 @@ export default function App() {
     c.start();
     c.subscribe((m) => {
       setModel(m);
-      // The host stopped the movie while we were watching it.
+      // The host stopped the video while we were watching it.
       if (!m.movieId && playingRef.current && c.role === "guest") {
         setPlaying(null);
-        setNotice(`${sessionRef.current?.hostName ?? "The host"} stopped the movie.`);
+        setNotice(`${sessionRef.current?.hostName ?? "The host"} stopped the video.`);
       }
     });
     setCtrl((old) => {
@@ -158,7 +158,7 @@ export default function App() {
       if (s.micOn && !tipped && !localStorage.getItem("hearth-headphones-tip")) {
         tipped = true;
         localStorage.setItem("hearth-headphones-tip", "1");
-        setNotice("Mic is on. Headphones give the clearest sound while the movie plays.");
+        setNotice("Mic is on. Headphones give the clearest sound while the video plays.");
       }
     });
     setVoice((old) => {
@@ -333,7 +333,7 @@ export default function App() {
             </>
           }
         >
-          <b>{model?.openedBy || "Your partner"}</b> started <b>{invite.title}</b>. Watch together?
+          <b>{model?.openedBy || "The host"}</b> started <b>{invite.title}</b>. Watch together?
         </Toast>
       )}
       {roomOpened && onHome && !modal && !partnerJoin && !invite && (

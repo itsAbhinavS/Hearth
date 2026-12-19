@@ -71,7 +71,7 @@ export function JoinModal({ onJoined, onCancel }: { onJoined: (hostName: string)
   return (
     <div className="modal-back">
       <form className="modal" onSubmit={submit}>
-        <h2>Join your partner</h2>
+        <h2>Join a room</h2>
         {stage === "enter" ? (
           <>
             <p className="muted">Enter the 6-digit code from the host's screen.</p>
@@ -115,7 +115,7 @@ export function JoinRequestModal({ name, onAnswer }: { name: string; onAnswer: (
     <div className="modal-back">
       <div className="modal">
         <h2>{name} wants to join</h2>
-        <p className="muted">They'll see your movies and watch together with you.</p>
+        <p className="muted">They'll see your library and watch together with you.</p>
         <label className="check">
           <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
           <span>
@@ -135,7 +135,7 @@ export function JoinRequestModal({ name, onAnswer }: { name: string; onAnswer: (
   );
 }
 
-/** Joining a trusted partner's room directly: no code, no waiting for approval. */
+/** Joining a remembered person's room directly: no code, no waiting for approval. */
 export function PartnerJoinModal({
   partner,
   onJoined,

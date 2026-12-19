@@ -186,7 +186,7 @@ export default function Player({ movie, base, ctrl, voice, partnerName, partnerO
 
   let wait: { msg: string; sub: string; pct?: number; solo?: boolean } | null = null;
   if (!isMine) {
-    wait = { msg: "Opening the movie…", sub: "" };
+    wait = { msg: "Opening the video…", sub: "" };
   } else if (model.waiting && model.waitReason === "loading") {
     wait =
       model.waitName === ctrl.me
@@ -194,7 +194,7 @@ export default function Player({ movie, base, ctrl, voice, partnerName, partnerO
         : { msg: `${model.waitName} is still loading…`, sub: "Please wait patiently, it'll start for both of you.", pct };
   } else if (model.waiting && model.waitReason === "absent" && model.waitName !== ctrl.me) {
     wait = {
-      msg: `Waiting for ${model.waitName} to open the movie…`,
+      msg: `Waiting for ${model.waitName} to open the video…`,
       sub: `${model.waitName} will get a "Watch together?" prompt.`,
       solo: ctrl.role === "host",
     };

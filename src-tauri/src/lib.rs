@@ -108,13 +108,13 @@ async fn join_partner(state: State<'_>, id: String) -> CmdResult<JoinInfo> {
     state.net.join_partner(&id, state.profile.display_name()).await.map_err(err)
 }
 
-/// Trusted partners, checked live (online / hosting). Takes up to ~8 s when one is offline.
+/// Remembered people, checked live (online / hosting). Takes up to ~8 s when one is offline.
 #[tauri::command]
 async fn partners_status(state: State<'_>) -> CmdResult<Vec<PartnerStatus>> {
     Ok(state.net.partners_status().await)
 }
 
-/// Trusted partners as last seen, without touching the network.
+/// Remembered people as last seen, without touching the network.
 #[tauri::command]
 fn partners_list(state: State) -> Vec<partners::Partner> {
     state.net.partners()
@@ -141,7 +141,7 @@ async fn download_start(state: State<'_>, id: String) -> CmdResult<()> {
     state.net.ensure_download(&id).await.map_err(err)
 }
 
-/// How much of the movie is ready ahead of `position` (seconds) and overall progress.
+/// How much of the video is ready ahead of `position` (seconds) and overall progress.
 #[tauri::command]
 fn buffer_status(state: State, id: String, position: f64) -> Value {
     match state.library.downloaded_ahead(&id, position) {

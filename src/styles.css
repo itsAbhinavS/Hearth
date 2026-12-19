@@ -385,6 +385,7 @@ p {
   font-weight: 900;
   line-height: 1.02;
   letter-spacing: -0.01em;
+  text-wrap: balance;
 }
 .hero-content p {
   font-size: 19px;
@@ -902,7 +903,7 @@ svg {
   height: 38px;
 }
 
-/* ---------- trusted partners ---------- */
+/* ---------- remembered friends and family ---------- */
 .partners {
   display: flex;
   flex-wrap: wrap;
@@ -1027,7 +1028,7 @@ svg {
   outline: 2px solid rgba(255, 255, 255, 0.6);
   outline-offset: 1px;
 }
-/* Hidden with the player's controls while a movie plays, back on mouse move. */
+/* Hidden with the player's controls while a video plays, back on mouse move. */
 .ui-idle .window-controls {
   opacity: 0;
 }
