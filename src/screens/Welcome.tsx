@@ -20,6 +20,7 @@ export default function Welcome({ onDone }: { onDone: (name: string) => Promise<
 
   return (
     <div className="welcome">
+      <div className="drag-strip" data-tauri-drag-region />
       <div className="welcome-glow" />
       <form className="welcome-card" onSubmit={submit}>
         <Logo size={44} />

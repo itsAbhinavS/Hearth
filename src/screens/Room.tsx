@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { MovieInfo } from "../api";
 import Logo from "../components/Logo";
 import MovieCard from "../components/MovieCard";
 import ImportZone from "../components/ImportZone";
 import VoiceButton from "../components/VoiceButton";
+import OverlayScrollbar from "../components/OverlayScrollbar";
 import { SignOut } from "../icons";
 import type { VoiceController } from "../voice";
 
@@ -46,6 +47,8 @@ function Person({ name, role, online, color }: { name: string; role: string; onl
 
 export default function Room({ me, session, voice, partnerNames, base, movies, onPick, onImported, onLeave }: Props) {
   const [copied, setCopied] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
+  const page = useRef<HTMLDivElement>(null);
   const isHost = session.role === "host";
   const hero = movies.find((m) => m.hasThumb);
 
@@ -57,9 +60,10 @@ export default function Room({ me, session, voice, partnerNames, base, movies, o
   }
 
   return (
-    <div className="room">
-      <header className="topbar">
-        <div className="topbar-left">
+    <div className="room" ref={page} onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 8)}>
+      <OverlayScrollbar target={page} />
+      <header className={`topbar ${scrolled ? "solid" : ""}`} data-tauri-drag-region>
+        <div className="topbar-left" data-tauri-drag-region>
           <Logo />
           {isHost && session.code && (
             <span className="code-chip" onClick={copy} style={{ cursor: "pointer" }} title="Click to copy">
@@ -67,7 +71,7 @@ export default function Room({ me, session, voice, partnerNames, base, movies, o
             </span>
           )}
         </div>
-        <div className="topbar-right">
+        <div className="topbar-right" data-tauri-drag-region>
           <Person name={session.hostName} role={isHost ? "Host · you" : "Host"} online={isHost || session.partnerOnline} />
           {session.guestName ? (
             <Person

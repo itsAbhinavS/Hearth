@@ -10,6 +10,11 @@
   --dim: #808080;
   --green: #46d369;
   --radius: 6px;
+  /* One left/right margin for the bar, hero, rows and player, so everything lines up. */
+  --gutter: clamp(28px, 3.6vw, 56px);
+  --bar-h: 64px;
+  /* Space the custom window controls take in the top-right corner. */
+  --controls-w: 116px;
   font-family: "Inter Variable", "Inter", "Segoe UI", system-ui, sans-serif;
   color: var(--text);
   background: var(--bg);
@@ -181,23 +186,34 @@ p {
 
 /* ---------- top bar ---------- */
 .topbar {
-  position: absolute;
+  position: fixed;
   top: 0;
   left: 0;
   right: 0;
   z-index: 10;
-  height: 68px;
-  padding: 0 4%;
+  height: var(--bar-h);
+  padding: 0 calc(var(--controls-w) + 28px) 0 var(--gutter);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  background: linear-gradient(180deg, rgba(0, 0, 0, 0.85) 10%, transparent);
+  gap: 24px;
+  background-color: transparent;
+  background-image: linear-gradient(180deg, rgba(0, 0, 0, 0.7) 0%, rgba(0, 0, 0, 0.25) 65%, transparent);
+  transition: background-color 0.3s, box-shadow 0.3s, backdrop-filter 0.3s;
+}
+/* Once the page scrolls, the bar turns solid so text never runs under it. */
+.topbar.solid {
+  background-color: rgba(20, 20, 20, 0.92);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 .topbar-left,
 .topbar-right {
   display: flex;
   align-items: center;
-  gap: 18px;
+  gap: 16px;
+  min-width: 0;
+  height: 100%;
 }
 .me-chip,
 .person {
@@ -289,8 +305,8 @@ p {
 }
 .hero-content {
   position: relative;
-  padding: 0 4% 9vh;
-  max-width: 640px;
+  padding: 0 var(--gutter) 9vh;
+  max-width: 720px;
   display: flex;
   flex-direction: column;
   gap: 18px;
@@ -314,7 +330,7 @@ p {
 
 /* ---------- rows & cards ---------- */
 .rows {
-  padding: 0 4% 60px;
+  padding: 0 var(--gutter) 64px;
   margin-top: -40px;
   position: relative;
   z-index: 2;
@@ -599,7 +615,7 @@ p {
   position: absolute;
   left: 0;
   right: 0;
-  padding: 18px 3%;
+  padding: 18px var(--gutter);
   transition: opacity 0.3s;
 }
 .player.idle .player-top,
@@ -608,9 +624,11 @@ p {
 }
 .player-top {
   top: 0;
+  height: var(--bar-h);
+  padding: 0 calc(var(--controls-w) + 28px) 0 calc(var(--gutter) - 8px);
   display: flex;
   align-items: center;
-  gap: 18px;
+  gap: 14px;
   background: linear-gradient(180deg, rgba(0, 0, 0, 0.8), transparent);
 }
 .player-top .title {
@@ -896,4 +914,135 @@ svg {
   height: 16px;
   accent-color: var(--red);
   flex-shrink: 0;
+}
+
+/* ---------- window chrome (no native title bar) ---------- */
+.window-controls {
+  position: fixed;
+  top: calc((var(--bar-h) - 32px) / 2);
+  right: 16px;
+  z-index: 200;
+  display: flex;
+  gap: 2px;
+  transition: opacity 0.3s;
+}
+.wc {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.5);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: color 0.15s, transform 0.12s;
+}
+.wc svg {
+  width: 20px;
+  height: 20px;
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.45));
+}
+.wc:hover {
+  color: #fff;
+  transform: scale(1.08);
+}
+.wc.close:hover {
+  color: var(--red);
+}
+.wc:active {
+  transform: scale(0.92);
+}
+.wc:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.6);
+  outline-offset: 1px;
+}
+/* Hidden with the player's controls while a movie plays, back on mouse move. */
+.ui-idle .window-controls {
+  opacity: 0;
+}
+/* Fullscreen video: no window controls at all. */
+:root:fullscreen .window-controls {
+  display: none;
+}
+/* Screens without a top bar still need somewhere to drag the window from. */
+.drag-strip {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--bar-h);
+  z-index: 1;
+}
+
+/* ---------- scrollbars ---------- */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-button {
+  display: none;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background-color: rgba(255, 255, 255, 0.14);
+  border: 3px solid transparent;
+  border-radius: 10px;
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(255, 255, 255, 0.3);
+}
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+/* Home and Room scroll natively but draw their own floating, inset scrollbar
+   (OverlayScrollbar), so the page runs edge to edge. */
+.home,
+.room {
+  scrollbar-width: none;
+}
+.home::-webkit-scrollbar,
+.room::-webkit-scrollbar {
+  display: none;
+}
+.overlay-scroll {
+  position: fixed;
+  right: 10px;
+  width: 12px;
+  z-index: 20;
+  display: flex;
+  justify-content: center;
+}
+.overlay-thumb {
+  position: absolute;
+  top: 0;
+  width: 5px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.22);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25);
+  cursor: default;
+  transition: width 0.15s, background-color 0.2s;
+  will-change: transform;
+}
+.overlay-thumb.active {
+  background: rgba(255, 255, 255, 0.4);
+}
+.overlay-scroll:hover .overlay-thumb,
+.overlay-thumb.dragging {
+  width: 8px;
+  background: rgba(255, 255, 255, 0.55);
+}
+
+/* ---------- narrow windows ---------- */
+@media (max-width: 1180px) {
+  .person .role {
+    display: none;
+  }
+  .code-chip {
+    gap: 6px;
+  }
 }

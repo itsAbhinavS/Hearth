@@ -5,6 +5,7 @@ import Home from "./screens/Home";
 import Room, { Session } from "./screens/Room";
 import { HostingModal, JoinModal, JoinRequestModal, PartnerJoinModal, Toast } from "./components/Modals";
 import { canJoin, PartnerView } from "./components/Partners";
+import WindowControls from "./components/WindowControls";
 import Player from "./screens/Player";
 import { Model, SyncController } from "./sync";
 import { VoiceController } from "./voice";
@@ -236,8 +237,20 @@ export default function App() {
         ({ id: model.movieId, title: model.title, duration: model.duration, size: 0, status: "missing", progress: 0, hasThumb: false } as MovieInfo)
       : null;
 
-  if (screen === "loading") return <div className="splash" />;
-  if (screen === "welcome") return <Welcome onDone={saveName} />;
+  if (screen === "loading")
+    return (
+      <>
+        <div className="splash" data-tauri-drag-region />
+        <WindowControls />
+      </>
+    );
+  if (screen === "welcome")
+    return (
+      <>
+        <Welcome onDone={saveName} />
+        <WindowControls />
+      </>
+    );
 
   return (
     <>
@@ -346,6 +359,7 @@ export default function App() {
         </Toast>
       )}
       {notice && !invite && <Toast>{notice}</Toast>}
+      <WindowControls />
     </>
   );
 }

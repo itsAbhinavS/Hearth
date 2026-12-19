@@ -161,6 +161,7 @@ HEARTH_TEST_VIDEOS="C:/videos/sample.mkv" cargo test -- --nocapture
 
 Working:
 
+- Custom window frame: no Windows title bar, Hearth's own top bar is the drag area with its own minimize / maximize / close (they fade out with the player controls during a movie), a slim floating scrollbar inset from the window edge (drag it or click the track), top bar turns solid on scroll
 - Name screen, Netflix-style home, library with posters and Ready / Partial / Not downloaded tags
 - Import by drag and drop or file picker, ffmpeg conversion (remux when possible, GPU encode otherwise), BLAKE3 movie ID
 - Host with a 6-digit code (Mainline DHT), join, host approval, online / offline status, "host ended the session"

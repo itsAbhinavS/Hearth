@@ -200,8 +200,15 @@ export default function Player({ movie, base, ctrl, voice, partnerName, partnerO
     };
   }
 
+  // The window controls live outside the player; fade them with the player's own controls.
+  const hideUi = idle && !wait;
+  useEffect(() => {
+    document.documentElement.classList.toggle("ui-idle", hideUi);
+  }, [hideUi]);
+  useEffect(() => () => document.documentElement.classList.remove("ui-idle"), []);
+
   return (
-    <div className={`player ${idle && !wait ? "idle" : ""}`} onMouseMove={poke} onClick={poke}>
+    <div className={`player ${hideUi ? "idle" : ""}`} onMouseMove={poke} onClick={poke}>
       <video
         ref={video}
         src={`${base}/movie/${movie.id}`}
@@ -246,11 +253,13 @@ export default function Player({ movie, base, ctrl, voice, partnerName, partnerO
         </div>
       )}
 
-      <div className="player-top">
+      <div className="player-top" data-tauri-drag-region>
         <button className="icon-btn" onClick={close} title="Back">
           <ArrowLeft />
         </button>
-        <div className="title">{movie.title}</div>
+        <div className="title" data-tauri-drag-region>
+          {movie.title}
+        </div>
         {voice && partnerName && partnerOnline ? (
           <VoiceButton voice={voice} partnerName={partnerName} />
         ) : partnerName && (
