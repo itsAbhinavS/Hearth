@@ -1,11 +1,14 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
+import { IconContext } from "./icons";
 import "@fontsource-variable/inter";
 import "./styles.css";
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
-    <App />
+    <IconContext.Provider value={{ weight: "fill", size: "1.15em", color: "currentColor" }}>
+      <App />
+    </IconContext.Provider>
   </React.StrictMode>,
 );

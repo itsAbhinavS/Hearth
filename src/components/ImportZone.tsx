@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
 import { api, errText, on } from "../api";
+import { DownloadSimple, Plus } from "../icons";
 
 type Job = { title: string; stage: string; progress: number };
 
@@ -111,7 +112,7 @@ export default function ImportZone({ onImported }: { onImported: () => void }) {
               </span>
             ) : (
               <button className="btn red small" onClick={installFfmpeg}>
-                Install ffmpeg
+                <DownloadSimple /> Install ffmpeg
               </button>
             )}
             {error && <p className="error" style={{ marginTop: 8 }}>{error}</p>}
@@ -120,7 +121,9 @@ export default function ImportZone({ onImported }: { onImported: () => void }) {
       ) : (
       <div className={`dropzone ${over ? "over" : ""}`} onClick={pick}>
         <div>
-          <span className="plus">+</span>
+          <span className="plus">
+            <Plus />
+          </span>
           Drop a movie here or click to add
           {error && <p className="error" style={{ marginTop: 8 }}>{error}</p>}
         </div>
