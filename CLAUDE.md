@@ -21,6 +21,7 @@ Desktop app for two people in different places to watch a movie from the host's 
 - Import icons only from `src/icons.ts`, never straight from the package. To use a new icon, add it to the export list in `src/icons.ts` first.
 - `src/main.tsx` wraps the app in an `IconContext` with `weight: "fill"`, size `1.15em` and `currentColor`, so icons take on the text size and colour around them. Don't pass `weight` to individual icons.
 - No emoji or Unicode symbols used as icons (▶, ❚❚, ⛶, 🎙️ and so on).
+- The one non-Phosphor graphic is Hearth's own flame mark (from `src-tauri/app-icon.svg`), drawn beside the wordmark by `src/components/Logo.tsx`. Use `<Logo />` wherever the name appears.
 - To find an icon, search phosphoricons.com and use its PascalCase name, e.g. `Play`, `Microphone`, `CornersOut`.
 
 ## Look
