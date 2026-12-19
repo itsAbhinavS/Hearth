@@ -930,16 +930,16 @@ svg {
 /* ---------- window chrome (no native title bar) ---------- */
 .window-controls {
   position: fixed;
-  top: calc((var(--bar-h) - 32px) / 2);
-  right: 16px;
+  top: 10px;
+  right: 10px;
   z-index: 200;
   display: flex;
-  gap: 2px;
+  gap: 0;
   transition: opacity 0.3s;
 }
 .wc {
-  width: 32px;
-  height: 32px;
+  width: 34px;
+  height: 34px;
   padding: 0;
   border: 0;
   border-radius: 50%;
@@ -951,8 +951,8 @@ svg {
   transition: color 0.15s, transform 0.12s;
 }
 .wc svg {
-  width: 20px;
-  height: 20px;
+  width: 26px;
+  height: 26px;
   filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.45));
 }
 .wc:hover {
