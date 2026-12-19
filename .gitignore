@@ -26,3 +26,6 @@ Thumbs.db
 # Env
 .env
 .env.*
+
+# graphify code graph (local, rebuilt by git hooks)
+graphify-out/

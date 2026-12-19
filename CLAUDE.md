@@ -50,3 +50,26 @@ npm run tauri build                    # installer in src-tauri/target/release/b
 - Keep files LF (`.gitattributes` sets this). `core.autocrlf` is on for this machine.
 - ffmpeg isn't bundled. The app finds it next to the exe, on PATH, or in a winget install, and offers a one-click winget install. Only the host needs it.
 - Git: use git-flow branches. `main` is for stable versions, `develop` is the working branch, and each piece of work goes on a `feature/*` branch that's fast-forward merged into develop. Write commit messages in the owner's plain style, with no AI co-author lines. Push at most 8 commits a day; any extra stay local.
+
+## graphify
+
+Hearth has a code knowledge graph in `graphify-out/`, made by [graphify](https://github.com/Graphify-Labs/graphify). It's built from the code only, with tree-sitter on this machine: no API key, nothing uploaded. `graphify-out/` is gitignored. Git hooks rebuild it after every commit, checkout, merge and rebase. The `/graphify` skill is in `.claude/skills/graphify/`. `.claude/settings.json` has hooks that remind Claude to use the graph before searching or reading files.
+
+Rules:
+- When `graphify-out/graph.json` exists, use the graph before your first grep, search or source-file read for a question about the code. Put this rule in every subagent prompt that explores code.
+  - For a precise lookup, run a terse `file:line` command: `graphify def NAME`, `graphify callers NAME` / `graphify callees NAME` (add `--depth 3` for callers of callers), `graphify chain FROM TO`, `graphify importers FILE`, `graphify tests NAME` or `graphify outline FILE`.
+  - Use `graphify query "<question>" --budget 800` for a broad question about how a feature spans files.
+  - Use `graphify path "<A>" "<B>"` for relationships and `graphify explain "<concept>"` for one concept.
+  - Read raw files only for the lines these commands point to.
+- ripgrep isn't installed on this machine, so `graphify callers` can miss call sites. Confirm one with a targeted grep before deleting or renaming anything.
+- **The UI and the Rust core aren't linked in the graph.**
+  - UI → Rust: the UI calls Rust only through `src/api.ts`, as `invoke("snake_case")`. To go from a UI call such as `api.voiceSend` to the Rust side, run `graphify def voice_send`; every `#[tauri::command]` is in `src-tauri/src/lib.rs`.
+  - Rust → UI: events go from `emit("event-name")` in Rust to `on("event-name")` in the UI. Grep for the event-name string.
+- Read `graphify-out/GRAPH_REPORT.md` only for a broad architecture review, or when query/path/explain don't give enough context.
+- After changing code, run `graphify update .` (about 5 s, no API cost). If `graphify-out/` is missing, e.g. in a fresh clone, build it:
+  ```
+  uv tool install graphifyy
+  GRAPHIFY_BACKEND=none graphify extract . --code-only --cargo && graphify cluster-only . --no-label
+  ```
+- Never run `graphify extract` without `--code-only`: it would send the README and docs to an LLM. Never add the hosted graphify MCP or Graphify Cloud, which upload the code.
+- Skill: `/graphify` runs the graphify skill in `.claude/skills/graphify/SKILL.md`.
