@@ -1,13 +1,6 @@
 import { useState } from "react";
 import Logo from "../components/Logo";
-import { ArrowRight, Heart, Lightning, Microphone, PlayPause, ShieldCheck } from "../icons";
-
-const FEATURES = [
-  { icon: <ShieldCheck />, title: "No servers", text: "Your PC is the host. Fully private." },
-  { icon: <Microphone />, title: "Voice built in", text: "Talk like you're on the same couch." },
-  { icon: <PlayPause />, title: "Always in sync", text: "Either of you can play, pause or seek." },
-  { icon: <Lightning />, title: "Starts right away", text: "The movie plays while it downloads." },
-];
+import { ArrowRight } from "../icons";
 
 /** First launch: a short intro, then the name. Shown only until a name is saved. */
 export default function Welcome({ onDone }: { onDone: (name: string) => Promise<void> }) {
@@ -34,26 +27,14 @@ export default function Welcome({ onDone }: { onDone: (name: string) => Promise<
       <div className="welcome-glow" />
       {step === "intro" ? (
         <section className="intro">
-          <Logo size={52} />
-          <h1>Movie night, miles apart.</h1>
+          <h1 className="intro-title">
+            <span>Welcome to</span>
+            <Logo size={56} />
+          </h1>
           <p className="lede">
-            Watch your own movies together, perfectly in sync, and talk while you watch. Straight from one
-            computer to the other.
-          </p>
-          <ul className="features">
-            {FEATURES.map((f) => (
-              <li className="feature" key={f.title}>
-                <span className="feature-icon">{f.icon}</span>
-                <span>
-                  <b>{f.title}</b>
-                  <span className="feature-text">{f.text}</span>
-                </span>
-              </li>
-            ))}
-          </ul>
-          <p className="audience">
-            <Heart />
-            Made for long-distance couples, friends and family.
+            Watch movies <em className="hl">in perfect sync</em> with <em className="hl">live voice chat</em>, straight
+            from your own PC with <em className="hl">no servers</em>. Made for{" "}
+            <em className="hl warm">friends and family</em>.
           </p>
           <button className="btn red big" onClick={() => setStep("name")}>
             Get started

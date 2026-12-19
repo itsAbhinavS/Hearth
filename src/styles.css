@@ -206,74 +206,39 @@ p {
   text-align: center;
   animation: rise 0.6s ease both;
 }
-.intro h1 {
-  margin-top: 30px;
-  font-size: clamp(36px, 4.2vw, 50px);
+.intro-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3em 0.4em;
+  font-size: clamp(34px, 3.8vw, 46px);
   font-weight: 800;
   letter-spacing: -0.02em;
-  line-height: 1.08;
+  line-height: 1.1;
 }
 .intro .lede {
-  margin-top: 14px;
-  max-width: 520px;
-  font-size: 17px;
-  line-height: 1.55;
-  color: var(--muted);
-}
-.features {
-  margin: 34px 0 0;
-  padding: 0;
-  list-style: none;
-  width: 100%;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
-  text-align: left;
-}
-.feature {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 16px 18px;
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.07);
-}
-.feature-icon {
-  flex: none;
-  width: 40px;
-  height: 40px;
-  border-radius: 10px;
-  display: grid;
-  place-items: center;
+  margin-top: 22px;
+  max-width: 640px;
   font-size: 19px;
-  color: var(--red);
-  background: rgba(229, 9, 20, 0.14);
-}
-.feature b {
-  display: block;
-  font-size: 15px;
-  font-weight: 700;
-}
-.feature-text {
-  display: block;
-  margin-top: 3px;
-  font-size: 13.5px;
+  text-wrap: balance;
+  line-height: 1.6;
   color: var(--muted);
 }
-.audience {
-  margin-top: 28px;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 15px;
-  color: rgba(255, 255, 255, 0.78);
+/* Highlighted words in the intro: brand flame gradient, bold, never italic. */
+.hl {
+  font-style: normal;
+  font-weight: 700;
+  background: linear-gradient(90deg, #ff2a36, #ff7a3d);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }
-.audience svg {
-  color: var(--red);
+.hl.warm {
+  background-image: linear-gradient(90deg, #ff9a4a, #ffd166);
 }
 .intro .btn {
-  margin-top: 28px;
+  margin-top: 36px;
   min-width: 220px;
   justify-content: center;
 }
