@@ -12,9 +12,30 @@ export default function ImportZone({ onImported }: { onImported: () => void }) {
   const [over, setOver] = useState(false);
   const [jobs, setJobs] = useState<Record<string, Job>>({});
   const [error, setError] = useState("");
+  const [ffmpeg, setFfmpeg] = useState<"ok" | "missing" | "installing">("ok");
+
+  useEffect(() => {
+    api.ffmpegStatus().then((ok) => setFfmpeg(ok ? "ok" : "missing"));
+  }, []);
+
+  async function installFfmpeg() {
+    setError("");
+    setFfmpeg("installing");
+    try {
+      await api.ffmpegInstall();
+      setFfmpeg("ok");
+    } catch (e) {
+      setError(errText(e));
+      setFfmpeg("missing");
+    }
+  }
 
   async function importPaths(paths: string[]) {
     setError("");
+    if (!(await api.ffmpegStatus())) {
+      setFfmpeg("missing");
+      return;
+    }
     for (const path of paths) {
       const ext = path.split(".").pop()?.toLowerCase() ?? "";
       if (!VIDEO_EXT.includes(ext)) {
@@ -56,6 +77,7 @@ export default function ImportZone({ onImported }: { onImported: () => void }) {
   }, []);
 
   async function pick() {
+    if (ffmpeg !== "ok") return;
     const picked = await open({
       multiple: true,
       filters: [{ name: "Videos", extensions: VIDEO_EXT }],
@@ -76,6 +98,26 @@ export default function ImportZone({ onImported }: { onImported: () => void }) {
           </div>
         </div>
       ))}
+      {ffmpeg !== "ok" ? (
+        <div className="dropzone" style={{ cursor: "default" }}>
+          <div>
+            <b style={{ color: "#fff" }}>One-time setup to add movies</b>
+            <p style={{ margin: "6px 0 12px" }}>
+              Hearth uses ffmpeg (free) to get movies ready for streaming. Only the host needs it.
+            </p>
+            {ffmpeg === "installing" ? (
+              <span>
+                <span className="spinner" style={{ width: 26, height: 26, borderWidth: 3, display: "inline-block", verticalAlign: "middle" }} /> Installing, about a minute…
+              </span>
+            ) : (
+              <button className="btn red small" onClick={installFfmpeg}>
+                Install ffmpeg
+              </button>
+            )}
+            {error && <p className="error" style={{ marginTop: 8 }}>{error}</p>}
+          </div>
+        </div>
+      ) : (
       <div className={`dropzone ${over ? "over" : ""}`} onClick={pick}>
         <div>
           <span className="plus">+</span>
@@ -83,6 +125,7 @@ export default function ImportZone({ onImported }: { onImported: () => void }) {
           {error && <p className="error" style={{ marginTop: 8 }}>{error}</p>}
         </div>
       </div>
+      )}
     </>
   );
 }

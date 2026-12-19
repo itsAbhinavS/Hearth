@@ -20,17 +20,77 @@ use crate::library::ProgressFn;
 /// home upload can keep up.
 const MAX_COPY_BITRATE: u64 = 8_000_000;
 
-fn tool(name: &str) -> PathBuf {
-    // An ffmpeg shipped next to the app wins over the one on PATH.
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            let local = dir.join(format!("{name}.exe"));
-            if local.exists() {
-                return local;
+/// Where to find ffmpeg / ffprobe, in order:
+/// 1. next to hearth.exe
+/// 2. on PATH
+/// 3. a winget install (Gyan.FFmpeg). Checked directly because a fresh winget
+///    install only reaches PATH after the app restarts.
+fn find_tool(name: &str) -> Option<PathBuf> {
+    let file = format!("{name}.exe");
+    if let Some(dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.to_path_buf())) {
+        let local = dir.join(&file);
+        if local.exists() {
+            return Some(local);
+        }
+    }
+    if let Some(path) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&path) {
+            let p = dir.join(&file);
+            if p.exists() {
+                return Some(p);
             }
         }
     }
-    PathBuf::from(name)
+    let packages = PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("Microsoft/WinGet/Packages");
+    for pkg in std::fs::read_dir(packages).ok()?.flatten() {
+        if !pkg.file_name().to_string_lossy().starts_with("Gyan.FFmpeg") {
+            continue;
+        }
+        for build in std::fs::read_dir(pkg.path()).ok()?.flatten() {
+            let p = build.path().join("bin").join(&file);
+            if p.exists() {
+                return Some(p);
+            }
+        }
+    }
+    None
+}
+
+fn tool(name: &str) -> PathBuf {
+    find_tool(name).unwrap_or_else(|| PathBuf::from(name))
+}
+
+/// Movie import needs ffmpeg. Only the host imports, so the partner never needs it.
+pub fn ffmpeg_available() -> bool {
+    find_tool("ffmpeg").is_some() && find_tool("ffprobe").is_some()
+}
+
+/// One-click install through winget (built into Windows 10/11). The user starts
+/// this from the app's "Install ffmpeg" button.
+pub async fn install_ffmpeg() -> Result<()> {
+    let mut cmd = Command::new("winget");
+    cmd.args([
+        "install",
+        "--id",
+        "Gyan.FFmpeg",
+        "-e",
+        "--silent",
+        "--accept-package-agreements",
+        "--accept-source-agreements",
+    ])
+    .stdin(Stdio::null())
+    .kill_on_drop(true);
+    #[cfg(windows)]
+    cmd.creation_flags(0x0800_0000);
+    let out = cmd.output().await.context("winget isn't available on this PC")?;
+    if !ffmpeg_available() {
+        let msg = String::from_utf8_lossy(&out.stdout);
+        bail!(
+            "ffmpeg install didn't finish: {}",
+            msg.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("unknown error").trim()
+        );
+    }
+    Ok(())
 }
 
 fn command(name: &str) -> Command {
