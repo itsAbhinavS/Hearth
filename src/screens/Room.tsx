@@ -106,7 +106,7 @@ export default function Room({ me, session, voice, partnerNames, base, movies, w
               )}
             </div>
           )}
-          <button className="btn room-leave" onClick={onLeave}>
+          <button className="btn red room-leave" onClick={onLeave}>
             <SignOut /> {isHost ? "End room" : "Leave"}
           </button>
         </div>
