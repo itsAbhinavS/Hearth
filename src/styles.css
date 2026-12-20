@@ -953,7 +953,8 @@ p {
   align-items: center;
   gap: 12px;
   padding: 7px 7px 7px 13px;
-  border-radius: 999px;
+  /* Same corners as the Host / Join buttons (.btn). */
+  border-radius: 4px;
   background: rgba(18, 18, 18, 0.6);
   border: 1px solid rgba(255, 255, 255, 0.08);
   backdrop-filter: blur(14px) saturate(1.2);
@@ -996,11 +997,11 @@ p {
 .room-cluster:not(:has(.mic-btn)) {
   padding-right: 14px;
 }
-/* Same red as Copy invite (.btn.red, and its hover), in the bar's pill shape. */
+/* Same red and corners as Copy invite (.btn.red), as tall as the people box. */
 .room-leave {
   height: 48px;
   padding: 0 20px;
-  border-radius: 999px;
+  border-radius: 4px;
   font-size: 14px;
   box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35);
 }
