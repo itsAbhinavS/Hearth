@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, errText, isCancelled, MovieInfo, on, PartnerStatus } from "./api";
+import { api, errText, isCancelled, Member, Members, MovieInfo, on, PartnerStatus } from "./api";
 import Welcome from "./screens/Welcome";
 import Home from "./screens/Home";
 import Room, { Session } from "./screens/Room";
@@ -25,7 +25,8 @@ export default function App() {
   const [library, setLibrary] = useState<MovieInfo[]>([]);
   const [remote, setRemote] = useState<MovieInfo[]>([]);
   const [session, setSession] = useState<Session | null>(null);
-  const [joinRequest, setJoinRequest] = useState<string | null>(null);
+  /** Join requests waiting for an answer, oldest first. Shown one at a time. */
+  const [joinRequests, setJoinRequests] = useState<{ id: number; name: string }[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [ctrl, setCtrl] = useState<SyncController | null>(null);
   const [voice, setVoice] = useState<VoiceController | null>(null);
@@ -43,6 +44,10 @@ export default function App() {
   const ctrlRef = useRef<SyncController | null>(null);
   ctrlRef.current = ctrl;
   const roomMoviesRef = useRef<MovieInfo[]>([]);
+  const voiceRef = useRef<VoiceController | null>(null);
+  voiceRef.current = voice;
+  /** The last member list, kept outside React so quick changes are compared in order. */
+  const membersRef = useRef<Member[]>([]);
 
   const refreshLibrary = useCallback(() => api.library().then(setLibrary), []);
 
@@ -88,18 +93,31 @@ export default function App() {
 
     let lastRefresh = 0;
     const subs = [
-      on<{ name: string }>("join-request", (p) => setJoinRequest(p.name)),
-      on("join-request-closed", () => setJoinRequest(null)),
-      on<{ name: string; online: boolean; reconnecting?: boolean }>("peer", (p) => {
-        const s = sessionRef.current;
-        if (s?.role === "host") {
-          if (!p.online && p.reconnecting) setNotice(`${p.name}'s connection dropped. Waiting for them to come back…`);
-          else if (p.online && s.reconnecting) setNotice(`${p.name} is back.`);
-          else if (!p.online) setNotice(`${p.name} left the room.`);
+      on<{ id: number; name: string }>("join-request", (p) =>
+        setJoinRequests((q) => (q.some((r) => r.id === p.id) ? q : [...q, p])),
+      ),
+      on<{ id: number }>("join-request-closed", (p) => setJoinRequests((q) => q.filter((r) => r.id !== p.id))),
+      // Who's in the room. Compared with the last list to tell everyone what changed.
+      on<Members>("members", (p) => {
+        if (!sessionRef.current || p.members.length === 0) return;
+        const before = membersRef.current;
+        if (before.length) {
+          for (const m of p.members) {
+            if (m.id === p.you) continue;
+            const old = before.find((o) => o.id === m.id);
+            if (!old) setNotice(`${m.name} joined.`);
+            else if (old.online && m.reconnecting) setNotice(`${m.name}'s connection dropped. Waiting for them to come back…`);
+            else if (old.reconnecting && m.online) setNotice(`${m.name} is back.`);
+          }
+          for (const o of before) {
+            if (o.id !== p.you && !p.members.some((m) => m.id === o.id)) {
+              setNotice(`${o.name} left the room.`);
+              voiceRef.current?.forget(o.id);
+            }
+          }
         }
-        setSession((s) =>
-          s ? { ...s, guestName: p.online || p.reconnecting ? p.name : null, partnerOnline: p.online, reconnecting: !p.online && !!p.reconnecting } : s,
-        );
+        membersRef.current = p.members;
+        setSession((s) => (s ? { ...s, members: p.members, you: p.you, max: p.max } : s));
       }),
       // Guest: the connection to the host dropped / came back.
       on<{ state: "reconnecting" | "connected" }>("connection", (p) => {
@@ -162,8 +180,8 @@ export default function App() {
   function startSync(role: "host" | "guest") {
     const c = new SyncController(role, name, () => {
       const s = sessionRef.current;
-      if (!s) return { name: null, online: false };
-      return s.role === "host" ? { name: s.guestName, online: s.partnerOnline, away: !!s.reconnecting } : { name: s.hostName, online: true };
+      if (!s || s.role !== "host") return [];
+      return s.members.filter((m) => !m.host).map((m) => ({ id: m.id, name: m.name, online: m.online, away: m.reconnecting }));
     });
     c.start();
     c.subscribe((m) => {
@@ -222,6 +240,20 @@ export default function App() {
     setModel(null);
     setPlaying(null);
     setDismissed(null);
+    setJoinRequests([]);
+    membersRef.current = [];
+  }
+
+  /** Fetch who's in the room (the first list can arrive before the room is on screen). */
+  function loadMembers() {
+    api
+      .roomMembers()
+      .then((p) => {
+        if (!sessionRef.current || p.members.length === 0) return;
+        if (membersRef.current.length === 0) membersRef.current = p.members;
+        setSession((s) => (s && s.members.length === 0 ? { ...s, members: p.members, you: p.you, max: p.max } : s));
+      })
+      .catch(() => {});
   }
 
   async function saveName(n: string) {
@@ -232,19 +264,25 @@ export default function App() {
 
   function hosted(invite: string) {
     setModal(null);
-    setSession({ role: "host", invite, hostName: name, guestName: null, partnerOnline: false });
+    const s: Session = { role: "host", invite, hostName: name, members: [], you: "", max: 5 };
+    sessionRef.current = s;
+    setSession(s);
     startSync("host");
     setScreen("room");
+    loadMembers();
   }
 
   function joined(hostName: string) {
     setModal(null);
     setPartnerJoin(null);
     setRoomOpened(null);
-    setSession({ role: "guest", hostName, guestName: name, partnerOnline: true });
+    const s: Session = { role: "guest", hostName, members: [], you: "", max: 5 };
+    sessionRef.current = s;
+    setSession(s);
     startSync("guest");
     setScreen("room");
     api.remoteLibrary().then(setRemote);
+    loadMembers();
   }
 
   async function leave() {
@@ -343,12 +381,15 @@ export default function App() {
       )}
       {modal === "join" && <JoinModal onJoined={joined} onCancel={() => setModal(null)} />}
       {partnerJoin && <PartnerJoinModal partner={partnerJoin} onJoined={joined} onCancel={() => setPartnerJoin(null)} />}
-      {joinRequest && (
+      {joinRequests[0] && (
         <JoinRequestModal
-          name={joinRequest}
+          key={joinRequests[0].id}
+          name={joinRequests[0].name}
+          waiting={joinRequests.length - 1}
           onAnswer={(accept, remember) => {
-            api.hostAnswer(accept, remember);
-            setJoinRequest(null);
+            const id = joinRequests[0].id;
+            api.hostAnswer(id, accept, remember).catch(() => {});
+            setJoinRequests((q) => q.filter((r) => r.id !== id));
           }}
         />
       )}
@@ -359,8 +400,8 @@ export default function App() {
           ctrl={ctrl}
           voice={voice}
           hostName={session.hostName}
-          partnerName={session.role === "host" ? session.guestName : session.hostName}
-          partnerOnline={session.role === "host" ? session.partnerOnline : true}
+          members={session.members}
+          you={session.you}
           onClose={closePlayer}
         />
       )}

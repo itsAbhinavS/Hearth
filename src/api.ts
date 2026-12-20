@@ -14,6 +14,10 @@ export type MovieInfo = {
 /** A remembered person, as last checked. */
 export type PartnerStatus = { id: string; name: string; online: boolean; hosting: boolean; busy: boolean };
 
+/** Someone in the room. */
+export type Member = { id: string; name: string; host: boolean; online: boolean; reconnecting: boolean; slot: number };
+export type Members = { members: Member[]; you: string; max: number };
+
 export type BufferStatus = { ahead: number; progress: number };
 
 export const api = {
@@ -26,13 +30,14 @@ export const api = {
   ffmpegInstall: () => invoke<void>("ffmpeg_install"),
   /** Opens a room and returns its invite. */
   hostStart: () => invoke<string>("host_start"),
-  hostAnswer: (accept: boolean, remember: boolean) => invoke<void>("host_answer", { accept, remember }),
+  hostAnswer: (id: number, accept: boolean, remember: boolean) => invoke<void>("host_answer", { id, accept, remember }),
   join: (invite: string) => invoke<{ hostName: string }>("join_session", { invite }),
   joinPartner: (id: string) => invoke<{ hostName: string }>("join_partner", { id }),
   partnersList: () => invoke<{ id: string; name: string; added: number }[]>("partners_list"),
   partnersStatus: () => invoke<PartnerStatus[]>("partners_status"),
   partnerForget: (id: string) => invoke<void>("partner_forget", { id }),
   leave: () => invoke<void>("leave_session"),
+  roomMembers: () => invoke<Members>("room_members"),
   remoteLibrary: () => invoke<MovieInfo[]>("remote_library"),
   download: (id: string) => invoke<void>("download_start", { id }),
   bufferStatus: (id: string, position: number) => invoke<BufferStatus>("buffer_status", { id, position }),

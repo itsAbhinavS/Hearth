@@ -54,7 +54,8 @@ async fn download_survives_two_dropouts() {
     let hl = host_log.clone();
     tokio::spawn(async move {
         wait_for(&hl, |e, _| e == "join-request", Duration::from_secs(60)).await;
-        h.answer_join(true, false);
+        let id = hl.lock().unwrap().iter().find(|(e, _)| e == "join-request").unwrap().1["id"].as_u64().unwrap();
+        h.answer_join(id, true, false);
     });
     guest.join(&invite, "Meera".into()).await.unwrap();
 

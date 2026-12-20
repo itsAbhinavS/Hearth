@@ -953,31 +953,106 @@ button.code-chip:hover {
   height: 6px;
 }
 
-.partner-pill {
+/* ---------- people in the room ---------- */
+.people {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  background: rgba(0, 0, 0, 0.5);
-  padding: 6px 12px;
-  border-radius: 20px;
-  font-size: 13px;
+  position: relative;
 }
-.partner-pill .d {
-  width: 9px;
-  height: 9px;
+.people-item {
+  position: relative;
+  display: inline-flex;
+}
+.people .avatar {
+  border: 0;
+  color: #fff;
+  font: inherit;
+  font-weight: 800;
+  font-size: 14px;
+  cursor: pointer;
+  transition: box-shadow 0.12s, opacity 0.2s;
+}
+.people .avatar.talking {
+  box-shadow: 0 0 0 2px var(--green), 0 0 12px rgba(70, 211, 105, 0.65);
+}
+.people .avatar.away {
+  opacity: 0.5;
+}
+.avatar.slot-0 {
+  background: var(--red);
+}
+.avatar.slot-1 {
+  background: #2b6ee5;
+}
+.avatar.slot-2 {
+  background: #18946a;
+}
+.avatar.slot-3 {
+  background: #8a4fd6;
+}
+.avatar.slot-4 {
+  background: #d07418;
+}
+.dot.away {
+  background: #e5a50a;
+}
+.mic-off {
+  position: absolute;
+  left: -4px;
+  bottom: -4px;
+  width: 15px;
+  height: 15px;
   border-radius: 50%;
-  background: #666;
+  background: #333;
+  border: 2px solid var(--bg);
+  display: grid;
+  place-items: center;
+  font-size: 8px;
+  color: #ddd;
 }
-.partner-pill .d.on {
-  background: var(--green);
+.people-pop {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: -8px;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  background: rgba(24, 24, 24, 0.96);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6);
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 600;
+}
+.people-pop-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.people-count {
+  color: var(--dim);
+  font-size: 12px;
+  font-weight: 600;
+  margin-left: 2px;
+}
+.reconnecting {
+  font-size: 13px;
+  color: #e5a50a;
+}
+.invite-room-left {
+  margin-top: 10px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.queue-note {
+  margin-top: 4px;
+  font-size: 13px;
 }
 
 /* ---------- voice ---------- */
-.voice {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-}
 .mic-btn {
   width: 38px;
   height: 38px;
@@ -997,21 +1072,6 @@ button.code-chip:hover {
 .mic-btn.on {
   background: #1f6b35;
 }
-.voice-partner {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  padding: 6px 12px;
-  border-radius: 20px;
-  background: rgba(0, 0, 0, 0.45);
-  cursor: pointer;
-  transition: box-shadow 0.12s;
-}
-.voice-partner.talking {
-  box-shadow: 0 0 0 2px var(--green), 0 0 14px rgba(70, 211, 105, 0.6);
-}
-
 /* ---------- icons (Phosphor, fill) ---------- */
 svg {
   flex-shrink: 0;

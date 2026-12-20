@@ -1,6 +1,11 @@
 //! Host / join over iroh.
 //!
-//! One QUIC connection per session. The first bi-directional stream the guest opens
+//! A room is the host plus up to MAX_PEOPLE - 1 guests, each on its own QUIC
+//! connection to the host (a star: guests never talk to each other directly). The
+//! host relays what everyone needs: the shared playback state, mic on/off messages
+//! and voice frames. Videos always come from the host.
+//!
+//! One QUIC connection per guest. The first bi-directional stream the guest opens
 //! is the control stream (hello, library, sync messages). Every other stream the
 //! guest opens is a single request (manifest, chunks, poster) answered by the host.
 //! QUIC streams don't block each other, so chunk downloads never delay sync messages.
@@ -14,7 +19,11 @@
 //!   means the connection is lost (as opposed to `Bye`, which means "I left").
 //! - A guest who lost the connection keeps its room on screen and reconnects for up
 //!   to RECONNECT_FOR. The host keeps that guest's seat for SEAT_KEPT_FOR and lets
-//!   the same device straight back in, with no invite and no prompt.
+//!   the same device straight back in, with no invite and no prompt. Other guests
+//!   stay connected meanwhile.
+//! - Join prompts queue up on the host's screen, one at a time. A full room refuses
+//!   new people before the host is even asked, and again if it filled up while they
+//!   waited.
 //! - Every start / join / leave bumps `epoch`. Anything still running for an older
 //!   epoch (a join being cancelled, a connection from a room that already ended)
 //!   sees that and backs out without touching the new state.
@@ -50,7 +59,13 @@ use crate::{
 pub const ALPN: &[u8] = b"hearth/1";
 pub const PRESENCE_ALPN: &[u8] = b"hearth/presence/1";
 /// 2: invites with a room secret instead of 6-digit codes, reconnecting guests.
-const PROTOCOL_VERSION: u32 = 2;
+/// 3: rooms with several guests (member lists, relayed voice with a speaker byte).
+const PROTOCOL_VERSION: u32 = 3;
+/// Most people in one room, the host included. Everyone downloads from the host,
+/// so its upload is the limit: 4 guests streaming a ~5 Mbps video need ~20 Mbps up,
+/// which home fibre handles. More than that starts to stall on ordinary connections.
+pub const MAX_PEOPLE: usize = 5;
+const MAX_GUESTS: usize = MAX_PEOPLE - 1;
 const MAX_FRAME: usize = 64 << 20;
 const MAX_CONTROL_FRAME: usize = 4 << 20;
 const WORKERS: usize = 4;
@@ -82,6 +97,8 @@ enum Ctrl {
     },
     Rejected { reason: String },
     Library { library: Vec<MovieSummary> },
+    /// Host to guests: who's in the room, whenever that changes.
+    Members { members: Vec<Member> },
     Sync { data: Value },
     Ping,
     Bye,
@@ -103,6 +120,20 @@ struct Presence {
     hosting: bool,
     /// Already in a session with someone.
     busy: bool,
+}
+
+/// Someone in the room, as everyone's app shows them.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Member {
+    pub id: String,
+    pub name: String,
+    pub host: bool,
+    pub online: bool,
+    /// Their connection dropped; the host is keeping their seat.
+    pub reconnecting: bool,
+    /// Voice frames the host forwards start with this byte, so guests know who's talking.
+    pub slot: u8,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -132,17 +163,28 @@ impl Peer {
     }
 }
 
-/// The guest who holds the host's seat. `lost_at` is set while they're reconnecting.
+/// A guest's place in the room. `peer` is None while they're reconnecting.
 struct Seat {
-    id: EndpointId,
     name: String,
+    slot: u8,
+    peer: Option<Peer>,
     lost_at: Option<Instant>,
 }
 
 impl Seat {
     fn kept(&self) -> bool {
-        self.lost_at.is_none_or(|t| t.elapsed() < SEAT_KEPT_FOR)
+        self.peer.is_some() || self.lost_at.is_none_or(|t| t.elapsed() < SEAT_KEPT_FOR)
     }
+}
+
+type Seats = HashMap<EndpointId, Seat>;
+
+fn kept_count(seats: &Seats) -> usize {
+    seats.values().filter(|s| s.kept()).count()
+}
+
+fn connected(seats: &Seats) -> impl Iterator<Item = (&EndpointId, &Peer)> {
+    seats.iter().filter_map(|(id, s)| s.peer.as_ref().map(|p| (id, p)))
 }
 
 enum Session {
@@ -151,10 +193,9 @@ enum Session {
         secret: Secret,
         invite: String,
         my_name: String,
-        peer: Option<Peer>,
-        seat: Option<Seat>,
-        /// A join prompt is on the host's screen. One at a time.
-        asking: Option<Ask>,
+        seats: Seats,
+        /// Join requests waiting for the host's answer, by token.
+        asking: HashMap<u64, Ask>,
     },
     Guest {
         host_name: String,
@@ -162,6 +203,7 @@ enum Session {
         /// None while reconnecting.
         peer: Option<Peer>,
         remote: Vec<MovieSummary>,
+        members: Vec<Member>,
     },
 }
 
@@ -207,8 +249,8 @@ pub struct Net {
     /// Bumped whenever a session starts or ends, so stale tasks know to quit.
     epoch: AtomicU64,
     epoch_changed: Notify,
-    /// (let them in, remember them)
-    pending_join: Mutex<Option<(u64, oneshot::Sender<(bool, bool)>)>>,
+    /// Join requests on the host's screen, by token: (let them in, remember them).
+    pending_join: Mutex<HashMap<u64, oneshot::Sender<(bool, bool)>>>,
     asks: AtomicU64,
     downloads: Mutex<HashMap<String, Arc<Download>>>,
     /// Videos this guest asked for, restarted after a reconnect.
@@ -221,10 +263,9 @@ pub struct JoinInfo {
     pub host_name: String,
 }
 
-/// The join request the host is being asked about.
+/// A join request the host is being asked about.
 struct Ask {
     id: EndpointId,
-    token: u64,
     /// Fired when the same device asks again (a double click): the newer request wins.
     replaced: Arc<Notify>,
 }
@@ -232,7 +273,7 @@ struct Ask {
 /// What the host's connection handler decided about a hello.
 enum Verdict {
     Refuse(String),
-    /// The seat holder coming back after a dropped connection.
+    /// A seat holder coming back after a dropped connection.
     Return,
     /// A remembered person: straight in.
     Admit,
@@ -267,7 +308,7 @@ impl Net {
             session: tokio::sync::Mutex::new(Session::Idle),
             epoch: AtomicU64::new(0),
             epoch_changed: Notify::new(),
-            pending_join: Mutex::new(None),
+            pending_join: Mutex::new(HashMap::new()),
             asks: AtomicU64::new(0),
             downloads: Mutex::new(HashMap::new()),
             wanted: Mutex::new(HashSet::new()),
@@ -365,12 +406,38 @@ impl Net {
                 secret,
                 invite: invite.clone(),
                 my_name,
-                peer: None,
-                seat: None,
-                asking: None,
+                seats: HashMap::new(),
+                asking: HashMap::new(),
             };
+            self.members_changed(&s);
         }
         tracing::info!("hosting as {}", self.endpoint.id());
+        // Seats of people who never came back are given up after SEAT_KEPT_FOR.
+        let net = self.clone();
+        tokio::spawn(async move {
+            loop {
+                tokio::select! {
+                    _ = tokio::time::sleep(Duration::from_secs(2)) => {}
+                    _ = net.superseded(epoch) => return,
+                }
+                let mut s = net.session.lock().await;
+                if net.epoch() != epoch {
+                    return;
+                }
+                if let Session::Hosting { seats, .. } = &mut *s {
+                    let gone: Vec<EndpointId> = seats.iter().filter(|(_, st)| !st.kept()).map(|(id, _)| *id).collect();
+                    for id in &gone {
+                        if let Some(st) = seats.remove(id) {
+                            tracing::info!("{} didn't come back, seat given up", st.name);
+                            (net.emit)("peer", json!({ "id": id.to_string(), "name": st.name, "online": false, "reconnecting": false }));
+                        }
+                    }
+                    if !gone.is_empty() {
+                        net.members_changed(&s);
+                    }
+                }
+            }
+        });
         // Let remembered people know straight away, instead of at their next check.
         let net = self.clone();
         tokio::spawn(async move {
@@ -401,26 +468,31 @@ impl Net {
                 _ if version != PROTOCOL_VERSION => {
                     Verdict::Refuse("Your Hearth version doesn't match the host's. Update both apps.".into())
                 }
-                Session::Hosting { secret, seat, asking, my_name, .. } => {
-                    if seat.as_ref().is_some_and(|st| st.id == who) {
+                Session::Hosting { secret, seats, asking, my_name, .. } => {
+                    if seats.get(&who).is_some_and(|st| st.kept()) {
                         Verdict::Return
-                    } else if seat.as_ref().is_some_and(|st| st.kept()) {
-                        Verdict::Refuse(format!("Someone is already watching with {my_name}."))
+                    } else if kept_count(seats) >= MAX_GUESTS {
+                        Verdict::Refuse(format!("{my_name}'s room is full ({MAX_PEOPLE} people). Try again when someone leaves."))
                     } else if !remembered && !shown_secret.is_some_and(|x| invite::same_secret(&x, secret)) {
                         Verdict::Refuse("This invite doesn't work any more. Ask the host to send a new one.".into())
-                    } else if asking.as_ref().is_some_and(|a| a.id != who) {
-                        Verdict::Refuse("The host is answering someone else right now. Try again in a moment.".into())
                     } else if remembered {
                         Verdict::Admit
                     } else {
-                        // Same device asking again: its newer request replaces the old one.
-                        if let Some(old) = asking.take() {
-                            old.replaced.notify_one();
+                        // Same device asking again (a double click): its newer request replaces the old one.
+                        asking.retain(|_, a| {
+                            if a.id == who {
+                                a.replaced.notify_one();
+                            }
+                            a.id != who
+                        });
+                        if asking.len() >= MAX_GUESTS {
+                            Verdict::Refuse("The host has several people waiting to join. Try again in a moment.".into())
+                        } else {
+                            let token = self.asks.fetch_add(1, Ordering::SeqCst) + 1;
+                            let replaced = Arc::new(Notify::new());
+                            asking.insert(token, Ask { id: who, replaced: replaced.clone() });
+                            Verdict::Ask { token, replaced }
                         }
-                        let token = self.asks.fetch_add(1, Ordering::SeqCst) + 1;
-                        let replaced = Arc::new(Notify::new());
-                        *asking = Some(Ask { id: who, token, replaced: replaced.clone() });
-                        Verdict::Ask { token, replaced }
                     }
                 }
                 _ => Verdict::Refuse(format!("{} isn't hosting right now.", self.name())),
@@ -434,8 +506,8 @@ impl Net {
             Verdict::Return | Verdict::Admit => {}
             Verdict::Ask { token, replaced } => {
                 let (otx, orx) = oneshot::channel();
-                *self.pending_join.lock().unwrap() = Some((token, otx));
-                (self.emit)("join-request", json!({ "name": name }));
+                self.pending_join.lock().unwrap().insert(token, otx);
+                (self.emit)("join-request", json!({ "id": token, "name": name }));
                 let answer = tokio::select! {
                     r = tokio::time::timeout(ANSWER_TIMEOUT, orx) => r.ok().and_then(|r| r.ok()),
                     // They gave up (or their app closed) while the host was deciding.
@@ -445,25 +517,11 @@ impl Net {
                 };
                 // Tidy up only if this is still the current request: a newer one from
                 // the same device may already be on the host's screen.
-                let current = {
-                    let mut s = self.session.lock().await;
-                    match &mut *s {
-                        Session::Hosting { asking, .. } if asking.as_ref().is_some_and(|a| a.token == token) => {
-                            *asking = None;
-                            true
-                        }
-                        _ => false,
-                    }
-                };
-                {
-                    let mut p = self.pending_join.lock().unwrap();
-                    if p.as_ref().is_some_and(|(t, _)| *t == token) {
-                        p.take();
-                    }
+                if let Session::Hosting { asking, .. } = &mut *self.session.lock().await {
+                    asking.remove(&token);
                 }
-                if current {
-                    (self.emit)("join-request-closed", json!({}));
-                }
+                self.pending_join.lock().unwrap().remove(&token);
+                (self.emit)("join-request-closed", json!({ "id": token }));
                 match answer {
                     Some((true, r)) => remember = r,
                     Some((false, _)) => return refuse(tx, &conn, "The host didn't let you in.".into()).await,
@@ -473,23 +531,35 @@ impl Net {
             }
         }
 
-        // Take the seat, unless the room changed or someone else got it meanwhile.
+        // Take a seat, unless the room ended or filled up meanwhile.
         let trusted = remembered || remember;
-        {
+        let slot = {
             let mut s = self.session.lock().await;
-            let host_name = match &mut *s {
-                Session::Hosting { peer, seat, my_name, .. } if self.epoch() == epoch => {
-                    if seat.as_ref().is_some_and(|st| st.id != who && st.kept()) {
+            let (host_name, slot) = match &mut *s {
+                Session::Hosting { seats, my_name, .. } if self.epoch() == epoch => {
+                    let returning = seats.get(&who).is_some_and(|st| st.kept());
+                    if !returning && kept_count(seats) >= MAX_GUESTS {
+                        let reason = format!("{my_name}'s room filled up while you were waiting. Try again when someone leaves.");
                         drop(s);
-                        return refuse(tx, &conn, "Someone else joined first.".into()).await;
+                        return refuse(tx, &conn, reason).await;
                     }
-                    // A returning guest's old connection may not have timed out yet.
-                    if let Some(old) = peer.take() {
-                        old.conn.close(2u32.into(), b"replaced");
-                    }
-                    *seat = Some(Seat { id: who, name: name.clone(), lost_at: None });
-                    *peer = Some(Peer { conn: conn.clone(), tx: tx.clone(), mute: mute.clone() });
-                    my_name.clone()
+                    // Seats nobody came back for are free again.
+                    seats.retain(|id, st| st.kept() || *id == who);
+                    let slot = match seats.get_mut(&who) {
+                        Some(st) => {
+                            // A returning guest's old connection may not have timed out yet.
+                            if let Some(old) = st.peer.take() {
+                                old.conn.close(2u32.into(), b"replaced");
+                            }
+                            st.slot
+                        }
+                        None => (1..=MAX_GUESTS as u8).find(|n| !seats.values().any(|st| st.slot == *n)).unwrap_or(MAX_GUESTS as u8),
+                    };
+                    seats.insert(
+                        who,
+                        Seat { name: name.clone(), slot, peer: Some(Peer { conn: conn.clone(), tx: tx.clone(), mute: mute.clone() }), lost_at: None },
+                    );
+                    (my_name.clone(), slot)
                 }
                 _ => {
                     drop(s);
@@ -497,14 +567,16 @@ impl Net {
                 }
             };
             let _ = tx.send(Ctrl::Welcome { host_name, library: self.library.shareable(), trusted });
-        }
+            self.members_changed(&s);
+            slot
+        };
         if trusted {
             self.partners.remember(&who, &name);
             (self.emit)("partners-changed", json!({}));
         }
-        tracing::info!("{name} is in the room");
-        (self.emit)("peer", json!({ "name": name, "online": true }));
-        self.spawn_voice_reader(conn.clone(), epoch);
+        tracing::info!("{name} is in the room (slot {slot})");
+        (self.emit)("peer", json!({ "id": who.to_string(), "name": name, "online": true }));
+        self.spawn_voice_reader(conn.clone(), epoch, Some(who));
 
         // Requests from the guest (chunks, manifests, posters).
         let net = self.clone();
@@ -521,39 +593,92 @@ impl Net {
         });
 
         // Control messages until they leave or the connection dies.
-        let end = self.read_control(recv, &mute).await;
+        let end = self.read_control(recv, &mute, Some(who)).await;
         conn.close(0u32.into(), b"bye");
 
         let mut s = self.session.lock().await;
         if self.epoch() != epoch {
             return Ok(());
         }
-        if let Session::Hosting { peer, seat, .. } = &mut *s {
+        if let Session::Hosting { seats, .. } = &mut *s {
             // Only if this is still the current connection: a reconnect may have replaced it.
-            if peer.as_ref().is_some_and(|p| p.is(&conn)) {
-                *peer = None;
+            let current = seats.get(&who).is_some_and(|st| st.peer.as_ref().is_some_and(|p| p.is(&conn)));
+            if current {
                 match end {
-                    End::Bye => *seat = None,
+                    End::Bye => {
+                        seats.remove(&who);
+                    }
                     End::Lost => {
-                        if let Some(st) = seat {
+                        if let Some(st) = seats.get_mut(&who) {
+                            st.peer = None;
                             st.lost_at = Some(Instant::now());
                         }
                     }
                 }
+                self.members_changed(&s);
                 drop(s);
                 tracing::info!("{name} left ({end:?})");
-                (self.emit)("peer", json!({ "name": name, "online": false, "reconnecting": end == End::Lost }));
+                (self.emit)("peer", json!({ "id": who.to_string(), "name": name, "online": false, "reconnecting": end == End::Lost }));
             }
         }
         Ok(())
     }
 
-    /// The host's answer to a join request. `remember` lets this guest come back
+    /// The host's answer to join request `id`. `remember` lets this guest come back
     /// later without an invite or another prompt.
-    pub fn answer_join(&self, accept: bool, remember: bool) {
-        if let Some((_, tx)) = self.pending_join.lock().unwrap().take() {
+    pub fn answer_join(&self, id: u64, accept: bool, remember: bool) {
+        if let Some(tx) = self.pending_join.lock().unwrap().remove(&id) {
             let _ = tx.send((accept, accept && remember));
         }
+    }
+
+    /// Who's in the room right now, the host first.
+    fn members(&self, s: &Session) -> Vec<Member> {
+        match s {
+            Session::Hosting { seats, my_name, .. } => {
+                let mut list: Vec<Member> = seats
+                    .iter()
+                    .filter(|(_, st)| st.kept())
+                    .map(|(id, st)| Member {
+                        id: id.to_string(),
+                        name: st.name.clone(),
+                        host: false,
+                        online: st.peer.is_some(),
+                        reconnecting: st.peer.is_none(),
+                        slot: st.slot,
+                    })
+                    .collect();
+                list.sort_by_key(|m| m.slot);
+                list.insert(
+                    0,
+                    Member { id: self.endpoint.id().to_string(), name: my_name.clone(), host: true, online: true, reconnecting: false, slot: 0 },
+                );
+                list
+            }
+            Session::Guest { members, .. } => members.clone(),
+            Session::Idle => vec![],
+        }
+    }
+
+    /// Host: tell every guest (and our own screen) who's in the room. Call with the
+    /// session locked, so lists go out in the order the changes happened.
+    fn members_changed(&self, s: &Session) {
+        let members = self.members(s);
+        if let Session::Hosting { seats, .. } = s {
+            for (_, p) in connected(seats) {
+                let _ = p.tx.send(Ctrl::Members { members: members.clone() });
+            }
+        }
+        self.emit_members(&members);
+    }
+
+    fn emit_members(&self, members: &[Member]) {
+        (self.emit)("members", json!({ "members": members, "you": self.endpoint.id().to_string(), "max": MAX_PEOPLE }));
+    }
+
+    /// Who's in the room, as this app sees it.
+    pub async fn room_members(&self) -> Vec<Member> {
+        self.members(&*self.session.lock().await)
     }
 
     async fn serve_request(&self, mut send: SendStream, mut recv: RecvStream) -> Result<()> {
@@ -638,9 +763,10 @@ impl Net {
                 secret,
                 peer: Some(link.peer.clone_handle()),
                 remote: link.library,
+                members: vec![],
             };
         }
-        self.spawn_voice_reader(link.peer.conn.clone(), epoch);
+        self.spawn_voice_reader(link.peer.conn.clone(), epoch, None);
         let net = self.clone();
         let host_name = link.host_name.clone();
         tokio::spawn(async move { net.guest_loop(host, host_name, my_name, epoch, link.peer, link.recv).await });
@@ -705,7 +831,7 @@ impl Net {
     /// connection drops, keeps trying to get back in.
     async fn guest_loop(self: Arc<Self>, host: EndpointId, host_name: String, my_name: String, epoch: u64, mut peer: Peer, mut recv: RecvStream) {
         loop {
-            let end = self.read_control(recv, &peer.mute).await;
+            let end = self.read_control(recv, &peer.mute, None).await;
             peer.conn.close(0u32.into(), b"bye");
             if self.epoch() != epoch {
                 return;
@@ -765,7 +891,7 @@ impl Net {
                 }
             }
             tracing::info!("back in {host_name}'s room");
-            self.spawn_voice_reader(link.peer.conn.clone(), epoch);
+            self.spawn_voice_reader(link.peer.conn.clone(), epoch, None);
             (self.emit)("connection", json!({ "state": "connected" }));
             (self.emit)("remote-library-changed", json!({}));
             // Pick up downloads where they stopped.
@@ -997,7 +1123,13 @@ impl Net {
     // connection as the video. Datagrams are never retransmitted or queued behind
     // video chunks: a late voice frame is useless, so it is simply dropped.
 
-    fn spawn_voice_reader(self: &Arc<Self>, conn: Connection, epoch: u64) {
+    //
+    // In a room with several guests the host forwards each guest's frames to the
+    // others, with one byte in front saying who's talking (their slot; 0 is the host).
+    // Guests send plain frames to the host.
+
+    /// `from` is the guest on the other end when we're the host, None when we're a guest.
+    fn spawn_voice_reader(self: &Arc<Self>, conn: Connection, epoch: u64, from: Option<EndpointId>) {
         let net = self.clone();
         tokio::spawn(async move {
             let mut first = true;
@@ -1006,21 +1138,52 @@ impl Net {
                     break;
                 }
                 if first {
-                    tracing::info!("voice: receiving from the other side");
+                    tracing::info!("voice: receiving from {}", from.map(|f| f.fmt_short().to_string()).unwrap_or("the host".into()));
                     first = false;
                 }
-                (net.emit)("voice", json!(frame.to_vec()));
+                match from {
+                    Some(who) => {
+                        (net.emit)("voice", json!({ "from": who.to_string(), "frame": frame.to_vec() }));
+                        let s = net.session.lock().await;
+                        if let Session::Hosting { seats, .. } = &*s {
+                            let Some(slot) = seats.get(&who).map(|st| st.slot) else { continue };
+                            let mut out = Vec::with_capacity(frame.len() + 1);
+                            out.push(slot);
+                            out.extend_from_slice(&frame);
+                            let out = Bytes::from(out);
+                            for (id, p) in connected(seats) {
+                                if *id != who {
+                                    send_datagram(&p.conn, out.clone());
+                                }
+                            }
+                        }
+                    }
+                    None => {
+                        let Some((&slot, rest)) = frame.split_first() else { continue };
+                        let speaker = match &*net.session.lock().await {
+                            Session::Guest { members, .. } => members.iter().find(|m| m.slot == slot).map(|m| m.id.clone()),
+                            _ => None,
+                        };
+                        (net.emit)("voice", json!({ "from": speaker.unwrap_or_else(|| format!("slot-{slot}")), "frame": rest.to_vec() }));
+                    }
+                }
             }
         });
     }
 
     pub async fn send_voice(&self, frame: Vec<u8>) {
-        let conn = match &*self.session.lock().await {
-            Session::Hosting { peer: Some(p), .. } | Session::Guest { peer: Some(p), .. } => p.conn.clone(),
-            _ => return,
-        };
-        if frame.len() <= conn.max_datagram_size().unwrap_or(0) {
-            let _ = conn.send_datagram(Bytes::from(frame));
+        match &*self.session.lock().await {
+            Session::Hosting { seats, .. } => {
+                let mut out = Vec::with_capacity(frame.len() + 1);
+                out.push(0);
+                out.extend_from_slice(&frame);
+                let out = Bytes::from(out);
+                for (_, p) in connected(seats) {
+                    send_datagram(&p.conn, out.clone());
+                }
+            }
+            Session::Guest { peer: Some(p), .. } => send_datagram(&p.conn, Bytes::from(frame)),
+            _ => {}
         }
     }
 
@@ -1034,22 +1197,36 @@ impl Net {
         }
     }
 
-    /// Sync messages are best effort: while the other side is away they're dropped,
-    /// and the host's regular state broadcast brings everyone back in line.
+    /// Sync messages are best effort: while someone is away theirs are dropped, and
+    /// the host's regular state broadcast brings everyone back in line.
+    /// The host sends to everyone, or to one guest when the message has a `to` id.
+    /// A guest always sends to the host.
     pub async fn send_sync(&self, data: Value) -> Result<()> {
-        if let Session::Hosting { peer: Some(p), .. } | Session::Guest { peer: Some(p), .. } = &*self.session.lock().await {
-            let _ = p.tx.send(Ctrl::Sync { data });
+        match &*self.session.lock().await {
+            Session::Hosting { seats, .. } => {
+                let to = data.get("to").and_then(Value::as_str).and_then(|t| EndpointId::from_str(t).ok());
+                for (id, p) in connected(seats) {
+                    if to.is_none_or(|t| t == *id) {
+                        let _ = p.tx.send(Ctrl::Sync { data: data.clone() });
+                    }
+                }
+            }
+            Session::Guest { peer: Some(p), .. } => {
+                let _ = p.tx.send(Ctrl::Sync { data });
+            }
+            _ => {}
         }
         Ok(())
     }
 
-    /// Host only: tell the guest the library changed (after an import).
+    /// Host only: tell the guests the library changed (after an import).
     pub async fn library_changed(&self) {
         let s = self.session.lock().await;
-        if let Session::Hosting { peer: Some(p), .. } = &*s {
-            let _ = p.tx.send(Ctrl::Library {
-                library: self.library.shareable(),
-            });
+        if let Session::Hosting { seats, .. } = &*s {
+            let library = self.library.shareable();
+            for (_, p) in connected(seats) {
+                let _ = p.tx.send(Ctrl::Library { library: library.clone() });
+            }
         }
     }
 
@@ -1061,7 +1238,8 @@ impl Net {
         }
     }
 
-    async fn read_control(self: &Arc<Self>, mut recv: RecvStream, mute: &AtomicBool) -> End {
+    /// `from` is the guest on the other end when we're the host, None when we're a guest.
+    async fn read_control(self: &Arc<Self>, mut recv: RecvStream, mute: &AtomicBool, from: Option<EndpointId>) -> End {
         let mut deadline = tokio::time::Instant::now() + DEAD_AFTER;
         loop {
             let msg = match tokio::time::timeout_at(deadline, read_json::<Ctrl>(&mut recv, MAX_CONTROL_FRAME)).await {
@@ -1073,7 +1251,49 @@ impl Net {
             }
             deadline = tokio::time::Instant::now() + DEAD_AFTER;
             match msg {
-                Ctrl::Sync { data } => (self.emit)("sync", data),
+                Ctrl::Sync { mut data } => match from {
+                    // From a guest: say who sent it. Mic on/off goes on to the other guests.
+                    Some(who) => {
+                        if let Some(o) = data.as_object_mut() {
+                            o.insert("from".into(), json!(who.to_string()));
+                            o.remove("to");
+                        }
+                        if data.get("type").and_then(Value::as_str) == Some("voice") {
+                            if let Session::Hosting { seats, .. } = &*self.session.lock().await {
+                                for (id, p) in connected(seats) {
+                                    if *id != who {
+                                        let _ = p.tx.send(Ctrl::Sync { data: data.clone() });
+                                    }
+                                }
+                            }
+                        }
+                        (self.emit)("sync", data);
+                    }
+                    // From the host: its own messages have no sender yet; relayed ones keep theirs.
+                    None => {
+                        if let Some(o) = data.as_object_mut() {
+                            if !o.contains_key("from") {
+                                let host = match &*self.session.lock().await {
+                                    Session::Guest { members, .. } => members.iter().find(|m| m.host).map(|m| m.id.clone()),
+                                    _ => None,
+                                };
+                                o.insert("from".into(), json!(host.unwrap_or_else(|| "host".into())));
+                            }
+                        }
+                        (self.emit)("sync", data);
+                    }
+                },
+                Ctrl::Members { members } if from.is_none() => {
+                    let members: Vec<Member> = members
+                        .into_iter()
+                        .take(MAX_PEOPLE)
+                        .map(|m| Member { name: clean_name(&m.name), ..m })
+                        .collect();
+                    if let Session::Guest { members: mine, .. } = &mut *self.session.lock().await {
+                        mine.clone_from(&members);
+                    }
+                    self.emit_members(&members);
+                }
                 Ctrl::Library { library } => {
                     if let Session::Guest { remote, .. } = &mut *self.session.lock().await {
                         *remote = library;
@@ -1088,7 +1308,9 @@ impl Net {
 
     pub async fn leave(&self) {
         self.next_epoch();
-        self.answer_join(false, false);
+        for (_, tx) in self.pending_join.lock().unwrap().drain() {
+            let _ = tx.send((false, false));
+        }
         {
             let mut map = self.downloads.lock().unwrap();
             for dl in map.values() {
@@ -1098,13 +1320,19 @@ impl Net {
         }
         self.wanted.lock().unwrap().clear();
         let old = std::mem::replace(&mut *self.session.lock().await, Session::Idle);
-        let peer = match old {
+        let peers: Vec<Peer> = match old {
             Session::Idle => return,
-            Session::Hosting { peer, .. } | Session::Guest { peer, .. } => peer,
+            Session::Hosting { seats, .. } => seats.into_values().filter_map(|s| s.peer).collect(),
+            Session::Guest { peer, .. } => peer.into_iter().collect(),
         };
-        if let Some(p) = peer {
+        self.emit_members(&[]);
+        for p in &peers {
             let _ = p.tx.send(Ctrl::Bye);
+        }
+        if !peers.is_empty() {
             tokio::time::sleep(Duration::from_millis(150)).await;
+        }
+        for p in peers {
             p.conn.close(0u32.into(), b"bye");
         }
     }
@@ -1121,15 +1349,23 @@ impl Net {
     /// that stopped carrying packets. Both sides notice within DEAD_AFTER.
     #[doc(hidden)]
     pub async fn debug_go_silent(&self) {
-        if let Session::Hosting { peer: Some(p), .. } | Session::Guest { peer: Some(p), .. } = &*self.session.lock().await {
+        for p in self.debug_peers().await {
             p.mute.store(true, Ordering::SeqCst);
+        }
+    }
+
+    async fn debug_peers(&self) -> Vec<Peer> {
+        match &*self.session.lock().await {
+            Session::Hosting { seats, .. } => connected(seats).map(|(_, p)| p.clone_handle()).collect(),
+            Session::Guest { peer: Some(p), .. } => vec![p.clone_handle()],
+            _ => vec![],
         }
     }
 
     /// Test only: the current connection breaks without a goodbye.
     #[doc(hidden)]
     pub async fn debug_break_connection(&self) {
-        if let Session::Hosting { peer: Some(p), .. } | Session::Guest { peer: Some(p), .. } = &*self.session.lock().await {
+        for p in self.debug_peers().await {
             p.conn.close(9u32.into(), b"broken");
         }
     }
@@ -1146,12 +1382,16 @@ impl Net {
     pub async fn debug_state(&self) -> String {
         match &*self.session.lock().await {
             Session::Idle => "idle".into(),
-            Session::Hosting { peer, seat, asking, .. } => format!(
-                "hosting seat={} connected={} asking={}",
-                seat.as_ref().map(|s| s.name.as_str()).unwrap_or("-"),
-                peer.is_some(),
-                asking.is_some()
-            ),
+            Session::Hosting { seats, asking, .. } => {
+                let mut names: Vec<(u8, String)> = seats.values().filter(|s| s.kept()).map(|s| (s.slot, s.name.clone())).collect();
+                names.sort();
+                format!(
+                    "hosting guests=[{}] connected={} asking={}",
+                    names.into_iter().map(|(_, n)| n).collect::<Vec<_>>().join(","),
+                    connected(seats).count(),
+                    asking.len()
+                )
+            }
             Session::Guest { host_name, peer, .. } => format!("guest of {host_name} connected={}", peer.is_some()),
         }
     }
@@ -1168,7 +1408,8 @@ impl Net {
 
     async fn my_presence(&self) -> Presence {
         let (hosting, busy) = match &*self.session.lock().await {
-            Session::Hosting { seat, .. } => (true, seat.as_ref().is_some_and(|s| s.kept())),
+            // Busy once the room is full.
+            Session::Hosting { seats, .. } => (true, kept_count(seats) >= MAX_GUESTS),
             Session::Guest { .. } => (false, true),
             Session::Idle => (false, false),
         };
@@ -1240,6 +1481,12 @@ impl Net {
         );
         let _ = tokio::time::timeout(Duration::from_secs(3), send.stopped()).await;
         Ok(())
+    }
+}
+
+fn send_datagram(conn: &Connection, frame: Bytes) {
+    if frame.len() <= conn.max_datagram_size().unwrap_or(0) {
+        let _ = conn.send_datagram(frame);
     }
 }
 

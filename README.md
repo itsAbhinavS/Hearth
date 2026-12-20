@@ -2,7 +2,7 @@
 
 Watch videos together with friends and family in different places, as if you were on the same couch.
 
-Hearth is a desktop app for friends and family in different places to watch a video that sits on **one person's own computer** (a movie, a show, a home video, a short clip, anything), together and in sync, while talking over voice. There is no streaming service and no central server holding the video. The person who has it **hosts a session on their own machine**, the other person joins with an **invite** the host copies and sends them, and the video is streamed to them peer-to-peer while it is being downloaded, the way a YouTube video plays while it loads.
+Hearth is a desktop app for friends and family in different places to watch a video that sits on **one person's own computer** (a movie, a show, a home video, a short clip, anything), together and in sync, while talking over voice. There is no streaming service and no central server holding the video. The person who has it **hosts a session on their own machine**, up to four others join with an **invite** the host copies and sends them (rooms hold **5 people**, the host included), and the video is streamed to them peer-to-peer while it is being downloaded, the way a YouTube video plays while it loads.
 
 ## Screenshots
 
@@ -23,28 +23,28 @@ The videos in these screenshots are abstract test clips made with ffmpeg.
 
 ## The idea in plain words
 
-1. Both people install Hearth. On first launch it asks **"What should we call you?"** and only a name is stored (no account, no login).
+1. Everyone installs Hearth. On first launch it asks **"What should we call you?"** and only a name is stored (no account, no login).
 2. The host drags a video (a movie, a home video, a clip) into Hearth.
    - Hearth makes **its own copy** in the app's library folder. The original file is never touched or moved.
    - Hearth gives that copy a **video ID**: the BLAKE3 hash of the file. The title is just a label; the ID is what identifies the video.
 3. The host clicks **Host**. Hearth makes an **invite**, a line of text like `hearth-aeb3…`. The host clicks **Copy invite** and sends it to whoever they're watching with (WhatsApp, email, anything). A new room always gets a new invite, so an old one stops working.
-4. The guest clicks **Join**, pastes the invite, and the host gets **"<name> wants to join. Accept?"**. After accepting, both are in the room. The host's name is shown at the top right with an online dot, and so is the guest's.
+4. A guest clicks **Join**, pastes the invite, and the host gets **"<name> wants to join. Accept?"**. If several people ask at once, the prompts queue up and the host answers them one by one ("1 more person is waiting to join after Meera"). Everyone in the room shows at the top right as a coloured avatar with an online dot, a mic-off badge and a green glow while they talk, plus a count like **3/5**. A full room tells a sixth person so straight away, without asking the host.
    - **Remember** (ticked by default on the accept prompt) remembers each other. Next time there's no invite and no prompt: each Home screen shows the other with a live status (**Online**, **Hosting now**, **Offline**), and when the host opens a room the other person gets **"<name> opened their room. Join now?"** and joins with one click. Either side can **Forget** the other.
 5. The guest sees the host's library. For every video Hearth compares the **video ID** with the guest's own library:
    - **Ready**: the guest already has this exact file (same ID), so nothing is downloaded again, even across many sessions.
    - **Partial 40%**: part of it was downloaded before; Hearth resumes from where it stopped.
    - **Not downloaded**: it will be streamed and saved as it plays.
-6. Either person presses **Play**. The other person gets **"<name> started <video>. Watch together?"**, opens it, and lands at the same position.
+6. Anyone presses **Play**. Everyone else gets **"<name> started <video>. Watch together?"**, opens it, and lands at the same position.
 7. While watching, the video keeps downloading in the background, **playhead first**. Every piece that arrives is saved, so by the end the guest has the full copy.
 8. Either person can play, pause and seek. The other side follows.
-9. If the guest's download falls behind the playback, **both players pause** and show a loading screen:
-   - Host sees: *"<guest> is still loading… 63%. Please wait."*
-   - Guest sees: *"Loading from <host>'s device… 63%."*
-   Both resume together once there is enough buffered.
-10. When the host ends the session, the guest goes back to the home screen. Their downloaded (or partly downloaded) video stays on their machine for next time.
+9. If a guest's download falls behind the playback, **everyone's player pauses** and shows a loading screen:
+   - Everyone else sees: *"<guest> is still loading… 63%. Please wait."*
+   - That guest sees: *"Loading from <host>'s device… 63%."*
+   Everyone resumes together once there is enough buffered. The host can **Start without <name>** if someone's connection dropped or they haven't opened the video.
+10. When the host ends the session, every guest goes back to the home screen. Their downloaded (or partly downloaded) video stays on their machine for next time.
 11. Voice chat runs inside the app over the same connection (headphones are needed, otherwise the video sound from the speakers goes back into the mic).
 
-The two people are on **different networks** (different cities, different ISPs, mobile data or broadband). Hearth connects them directly.
+Everyone is on a **different network** (different cities, different ISPs, mobile data or broadband). Hearth connects them directly.
 
 ---
 
@@ -55,8 +55,9 @@ The two people are on **different networks** (different cities, different ISPs, 
 | App framework | **Tauri 2** (Rust core) + **React + TypeScript** (Vite) UI | Small installer, low RAM, Rust does networking and file work at native speed |
 | Peer-to-peer link | **iroh** (QUIC) | Dials a peer by public key, does NAT hole punching, uses IPv6 when available (Jio/Airtel give IPv6, which sidesteps carrier NAT), end-to-end encrypted, falls back to a relay only when a direct path is impossible |
 | Invite | `hearth-` + base32 of the host's iroh endpoint ID (its public key) and a random 128-bit room secret | The guest dials the host's key directly, and QUIC's handshake proves it reached the real host, so nobody can stand in for them. The secret can't be guessed, and a new one is made for every room. No lookup service in between |
-| Who can join | Host approves every join request | Only someone with the current invite can even ask. One prompt at a time; a remembered person needs no invite |
-| Dropped connections | Ping every 2 s, lost after 8 s of silence | The guest reconnects by itself for up to a minute; the host keeps their seat and lets that same device back in with no prompt. Playback holds for both until they're back, and downloads carry on from where they stopped |
+| Who can join | Host approves every join request | Only someone with the current invite can even ask. Prompts queue up, one on screen at a time; a remembered person needs no invite |
+| Room size | Up to **5 people**, the host included (`MAX_PEOPLE` in `net.rs`) | Every guest downloads from the host, so the host's upload is the limit: 4 guests streaming a ~5 Mbps video need ~20 Mbps up, which home fibre handles. Voice and sync are tiny (under 1 Mbps for five people). Guests connect to the host only (a star); the host forwards voice and mic on/off between them |
+| Dropped connections | Ping every 2 s, lost after 8 s of silence | The guest reconnects by itself for up to a minute; the host keeps their seat for 90 s and lets that same device back in with no prompt. Everyone else stays connected. Playback holds for everyone until they're back (or the host starts without them), and downloads carry on from where they stopped |
 | Video ID | **BLAKE3** of the whole file | Same file = same ID on both machines, so "already downloaded" is a simple lookup |
 | Integrity | BLAKE3 of every 1 MiB chunk, listed in the video manifest | Each chunk is verified as it arrives; corrupt or tampered data is thrown away and re-requested |
 | Transfer | Hearth's own chunk protocol on QUIC streams | Lets the downloader fetch exactly the chunks the player needs next, then fill the rest in the background. Downloads resume across sessions |
@@ -71,8 +72,8 @@ The two people are on **different networks** (different cities, different ISPs, 
 ### Shared buffering rules
 
 - Each side reports "seconds buffered ahead of the playhead" twice a second.
-- If anyone drops below **3 s**, the host pauses both players and shows the loading screen with the slow side's name and download %.
-- Playback resumes for both when everyone has at least **15 s** buffered. The gap stops it from flickering.
+- If anyone drops below **3 s**, the host pauses every player and shows the loading screen with the slow person's name and download %.
+- Playback resumes for everyone when everyone has at least **15 s** buffered. The gap stops it from flickering.
 - Drift under 0.5 s is fixed by playing at 0.95x / 1.05x for a moment. Bigger drift snaps to the host's position.
 
 ### Network notes
@@ -92,7 +93,7 @@ Netflix-inspired dark cinema look, but with Hearth's own identity (no Netflix lo
   1. **Welcome**: a one-line intro, then "What should we call you?"
   2. **Home**: big **Host** and **Join** buttons.
   3. **Room**: top bar with host and guest names and online dots, library as poster rows with Ready / Partial / Not downloaded tags, drag-and-drop to import.
-  4. **Player**: full screen, custom red controls, the other person's status, the shared loading overlay.
+  4. **Player**: full screen, custom red controls, everyone's avatars and mic state, the shared loading overlay.
 
 ---
 
@@ -184,14 +185,14 @@ Working:
 - One-line intro and name screen on first launch, Netflix-style home, library with posters and Ready / Partial / Not downloaded tags
 - Import by drag and drop or file picker, ffmpeg conversion (remux when possible, GPU encode otherwise), BLAKE3 video ID
 - Host with an invite (endpoint ID + room secret), join, host approval, online / offline status, "host ended the session"
-- Failure handling, tested with real connections over the internet (`tests/scenarios.rs`): forged and old invites, a third person while the seat is taken, two people asking at the same moment, cancelling while the host decides, double clicks on Host and Join, broken and silent connections that reconnect by themselves, the host closing the room or vanishing, and downloads cut off twice that still finish byte-identical (`tests/resume_download.rs`)
-- Sync tested under bad networks (`src/sync.test.ts`, `npm test`): skewed clocks, delay and jitter, lost messages, dropouts, both people clicking at the same instant, plus 40 random sessions (`FUZZ_SEEDS=300 npm test` for more)
+- Failure handling, tested with real connections over the internet (`tests/scenarios.rs`): forged and old invites, a full room (5 people) and a sixth person, four people asking at the same moment, two people waiting for the last place, one guest dropping while the others carry on, a guest who never comes back, messages and voice reaching exactly the right people, cancelling while the host decides, double clicks on Host and Join, broken and silent connections that reconnect by themselves, the host closing the room or vanishing, and downloads cut off twice that still finish byte-identical (`tests/resume_download.rs`)
+- Sync tested under bad networks (`src/sync.test.ts`, `npm test`): skewed clocks, delay and jitter, lost messages, dropouts, everyone clicking at the same instant in rooms of up to 5, a guest dropping or leaving while the room waits, plus 40 random rooms (`FUZZ_SEEDS=300 npm test` for more)
 - Same video ID on the guest's side = no download again, partial downloads resume
 - Play while downloading (playhead first, background fill, every chunk verified)
 - "<name> started <video>. Watch together?" prompt
-- Synced play / pause / seek from either side, drift correction, shared loading screen with name and %, "Start without <name>" for the host
+- Synced play / pause / seek from anyone in the room, drift correction, shared loading screen with name and %, "Start without <name>" for the host
 - Remembered friends and family: every install keeps one permanent device key, so its iroh ID never changes. A remembered person joins straight from the Home screen with no invite or prompt. Live presence (online / hosting) over a separate small protocol that only answers trusted devices, checked every 15 s and pushed instantly when someone opens a room
-- Voice chat: mic button in the room and the player (off until pressed, Windows / WebView asks for mic permission the first time), live level ring, speaking glow and volume for the other person, ~60 ms jitter buffer that drops old audio so the delay never grows
+- Voice chat: mic button in the room and the player (off until pressed, Windows / WebView asks for mic permission the first time), live level ring, speaking glow and a volume slider per person (click their avatar), the host forwards each voice to the others, ~60 ms jitter buffer that drops old audio so the delay never grows
 
 Not done yet:
 

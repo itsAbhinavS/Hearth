@@ -90,12 +90,18 @@ async fn ffmpeg_install() -> CmdResult<()> {
 
 #[tauri::command]
 async fn host_start(state: State<'_>) -> CmdResult<String> {
-    state.net.host(state.profile.display_name()).await.map_err(err)
+    let invite = state.net.host(state.profile.display_name()).await.map_err(err)?;
+    // Dev only: lets a script hand the invite to other copies on the same PC.
+    #[cfg(debug_assertions)]
+    if std::env::var_os("HEARTH_PRINT_INVITE").is_some() {
+        println!("HEARTH_INVITE {invite}");
+    }
+    Ok(invite)
 }
 
 #[tauri::command]
-fn host_answer(state: State, accept: bool, remember: bool) {
-    state.net.answer_join(accept, remember);
+fn host_answer(state: State, id: u64, accept: bool, remember: bool) {
+    state.net.answer_join(id, accept, remember);
 }
 
 #[tauri::command]
@@ -129,6 +135,11 @@ fn partner_forget(state: State, id: String) {
 async fn leave_session(state: State<'_>) -> CmdResult<()> {
     state.net.leave().await;
     Ok(())
+}
+
+#[tauri::command]
+async fn room_members(state: State<'_>) -> CmdResult<Value> {
+    Ok(serde_json::json!({ "members": state.net.room_members().await, "you": state.net.id().to_string(), "max": net::MAX_PEOPLE }))
 }
 
 #[tauri::command]
@@ -218,6 +229,7 @@ pub fn run() {
             partner_forget,
             leave_session,
             remote_library,
+            room_members,
             download_start,
             buffer_status,
             send_sync,

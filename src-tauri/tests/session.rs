@@ -64,7 +64,8 @@ async fn host_join_and_stream() {
     tokio::spawn(async move {
         loop {
             if he.lock().unwrap().iter().any(|e| e == "join-request") {
-                host2.answer_join(true, true);
+                // The first join request this host has seen has id 1.
+                host2.answer_join(1, true, true);
                 break;
             }
             tokio::time::sleep(Duration::from_millis(50)).await;

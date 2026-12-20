@@ -117,19 +117,33 @@ export function JoinModal({ onJoined, onCancel }: { onJoined: (hostName: string)
   );
 }
 
-export function JoinRequestModal({ name, onAnswer }: { name: string; onAnswer: (accept: boolean, remember: boolean) => void }) {
+export function JoinRequestModal({
+  name,
+  waiting = 0,
+  onAnswer,
+}: {
+  name: string;
+  /** More people asking after this one. */
+  waiting?: number;
+  onAnswer: (accept: boolean, remember: boolean) => void;
+}) {
   const [remember, setRemember] = useState(true);
   return (
     <div className="modal-back">
       <div className="modal">
         <h2>{name} wants to join</h2>
-        <p className="muted">They'll see your library and watch together with you.</p>
+        <p className="muted">They'll see your library and watch together with everyone in the room.</p>
         <label className="check">
           <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
           <span>
             Remember {name}. Next time they can join from their Home screen, without an invite.
           </span>
         </label>
+        {waiting > 0 && (
+          <p className="muted queue-note">
+            {waiting === 1 ? "1 more person is" : `${waiting} more people are`} waiting to join after {name}.
+          </p>
+        )}
         <div className="modal-actions">
           <button className="btn ghost" onClick={() => onAnswer(false, false)}>
             Decline

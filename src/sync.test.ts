@@ -1,6 +1,7 @@
-// Watch-together sync under bad conditions: a host and a guest SyncController
-// joined by a fake network with delay, jitter, lost messages and dropouts, each
-// with its own (skewed) clock. Time is simulated, so minutes run in milliseconds.
+// Watch-together sync under bad conditions: a host and up to four guests, each a
+// SyncController, joined in a star by a fake network with delay, jitter, lost
+// messages and dropouts, each with its own (skewed) clock. Time is simulated, so
+// minutes run in milliseconds.
 //   npm test
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -12,6 +13,7 @@ import type { MovieInfo } from "./api";
 
 const MOVIE: MovieInfo = { id: "a".repeat(64), title: "Ember", duration: 600, size: 1, status: "ready", progress: 1, hasThumb: false };
 const OTHER: MovieInfo = { ...MOVIE, id: "b".repeat(64), title: "Northern Lights" };
+const NAMES = ["Meera", "Riya", "Kabir", "Anu"];
 
 /** Small seeded random, so a failing run can be replayed. */
 function rng(seed: number) {
@@ -26,51 +28,94 @@ type Link = {
   up: boolean;
 };
 
-function room({ skew = 5000, seed = 1, link: l = {} }: { skew?: number; seed?: number; link?: Partial<Link> } = {}) {
+/** Keys for each side's player state: "host", then "guest" for the first guest, then "g1".."g3". */
+const sideKey = (i: number) => (i === 0 ? "guest" : `g${i}`);
+
+function room({
+  skew = 5000,
+  skews,
+  seed = 1,
+  link: l = {},
+  guests: n = 1,
+}: { skew?: number; skews?: number[]; seed?: number; link?: Partial<Link>; guests?: number } = {}) {
   const random = rng(seed);
-  const link: Link = { latency: 40, jitter: 0, loss: 0, up: true, ...l };
-  const inbox: Record<"host" | "guest", ((m: never) => void) | null> = { host: null, guest: null };
-  // A QUIC stream keeps order, so each direction delivers in the order sent.
-  const lastAt = { host: 0, guest: 0 };
+  // Each guest has their own connection to the host.
+  const links: Link[] = Array.from({ length: n }, () => ({ latency: 40, jitter: 0, loss: 0, up: true, ...l }));
+  const ids = NAMES.slice(0, n).map((x) => `id-${x.toLowerCase()}`);
+  let hostInbox: ((m: never) => void) | null = null;
+  const guestInbox: (((m: never) => void) | null)[] = ids.map(() => null);
+  // A QUIC stream keeps order, so each direction of each link delivers in the order sent.
+  const lastAt = new Map<string, number>();
   let sent = 0;
   let lost = 0;
   let inFlight = 0;
 
-  const transport = (to: "host" | "guest"): Transport => ({
+  function deliver(link: Link, key: string, msg: unknown, to: () => ((m: never) => void) | null) {
+    sent++;
+    if (!link.up || random() < link.loss) {
+      lost++;
+      return;
+    }
+    const copy = JSON.parse(JSON.stringify(msg));
+    const at = Math.max(lastAt.get(key) ?? 0, Date.now() + link.latency + random() * link.jitter);
+    lastAt.set(key, at);
+    inFlight++;
+    setTimeout(() => {
+      inFlight--;
+      to()?.(copy as never);
+    }, at - Date.now());
+  }
+
+  // Like the Rust side: the host's messages go to every guest, or to one when \`to\`
+  // is set; a guest's go to the host, stamped with who sent them.
+  const hostTransport: Transport = {
     send: (msg) => {
-      sent++;
-      if (!link.up || random() < link.loss) {
-        lost++;
-        return Promise.resolve();
-      }
-      const copy = JSON.parse(JSON.stringify(msg));
-      const at = Math.max(lastAt[to], Date.now() + link.latency + random() * link.jitter);
-      lastAt[to] = at;
-      inFlight++;
-      setTimeout(() => {
-        inFlight--;
-        inbox[to]?.(copy as never);
-      }, at - Date.now());
+      const { to, ...rest } = msg as { to?: string };
+      ids.forEach((id, i) => {
+        if (!left[i] && (to === undefined || to === id)) deliver(links[i], `down${i}`, { ...rest, from: "id-host" }, () => guestInbox[i]);
+      });
       return Promise.resolve();
     },
     listen: (cb) => {
-      inbox[to === "host" ? "guest" : "host"] = cb;
+      hostInbox = cb;
+      return Promise.resolve(() => {});
+    },
+  };
+  const guestTransport = (i: number): Transport => ({
+    send: (msg) => {
+      if (!left[i]) deliver(links[i], `up${i}`, { ...(msg as object), from: ids[i] }, () => hostInbox);
+      return Promise.resolve();
+    },
+    listen: (cb) => {
+      guestInbox[i] = cb;
       return Promise.resolve(() => {});
     },
   });
 
-  // What the host's app knows about the guest (Rust tells it: online / reconnecting).
-  const guestSeen = { online: true, away: false };
-  const host = new SyncController("host", "Abhinav", () => ({ name: "Meera", ...guestSeen }), transport("guest"), () => Date.now());
-  const guest = new SyncController("guest", "Meera", () => ({ name: "Abhinav", online: true }), transport("host"), () => Date.now() + skew);
+  // What the host's app knows about each guest (Rust tells it: online / reconnecting / left).
+  const seen = ids.map(() => ({ online: true, away: false }));
+  const left = ids.map(() => false);
+  const host = new SyncController(
+    "host",
+    "Abhinav",
+    () => ids.flatMap((id, i) => (left[i] ? [] : [{ id, name: NAMES[i], ...seen[i] }])),
+    hostTransport,
+    () => Date.now(),
+  );
+  const guests = ids.map((_, i) => new SyncController("guest", NAMES[i], () => [], guestTransport(i), () => Date.now() + (skews?.[i] ?? skew)));
   host.start();
-  guest.start();
+  guests.forEach((g) => g.start());
 
   // Each side's player: in the player for the room's video, with this much buffered.
-  const buffered = { host: 1e9, guest: 1e9 };
-  const inPlayer = { host: true, guest: true };
+  const buffered: Record<string, number> = { host: 1e9 };
+  const inPlayer: Record<string, boolean> = { host: true };
+  ids.forEach((_, i) => {
+    buffered[sideKey(i)] = 1e9;
+    inPlayer[sideKey(i)] = true;
+  });
   const players = setInterval(() => {
-    for (const [side, c] of [["host", host], ["guest", guest]] as const) {
+    const sides: [string, SyncController][] = [["host", host], ...guests.map((g, i) => [sideKey(i), g] as [string, SyncController])];
+    for (const [side, c] of sides) {
       const id = c.model.movieId;
       c.setLocal({ inPlayer: inPlayer[side] && !!id, movieId: id, ahead: buffered[side], progress: 1 });
     }
@@ -78,35 +123,55 @@ function room({ skew = 5000, seed = 1, link: l = {} }: { skew?: number; seed?: n
 
   return {
     host,
-    guest,
-    link,
-    guestSeen,
+    guest: guests[0],
+    guests,
+    ids,
+    link: links[0],
+    links,
+    guestSeen: seen[0],
+    seen,
+    left,
     buffered,
     inPlayer,
+    /** Guest \`i\`'s network goes (both sides notice, as the Rust side tells them) or comes back. */
+    drop(i: number, down: boolean) {
+      links[i].up = !down;
+      seen[i].online = !down;
+      seen[i].away = down;
+      guests[i].setLinkDown(down, "Abhinav");
+    },
+    /** Guest \`i\` leaves the room for good. */
+    leave(i: number) {
+      left[i] = true;
+      guests[i].stop();
+    },
     stats: () => ({ sent, lost }),
     inFlight: () => inFlight,
     stop() {
       clearInterval(players);
       host.stop();
-      guest.stop();
+      guests.forEach((g) => g.stop());
     },
   };
 }
 
 /**
- * Both sides agree on what's on, whether it plays, and where (within `tol` seconds),
- * checked at a moment when no message is on its way.
+ * Everyone still in the room agrees on what's on, whether it plays, and where
+ * (within `tol` seconds), checked at a moment when no message is on its way.
  */
 async function expectInSync(r: ReturnType<typeof room>, tol = 0.15) {
   for (let i = 0; i < 200 && r.inFlight() > 0; i++) await run(5);
   expect(r.inFlight()).toBe(0);
   const h = r.host.model;
-  const g = r.guest.model;
-  expect(g.movieId).toBe(h.movieId);
-  expect(g.playing).toBe(h.playing);
-  expect(g.waiting).toBe(h.waiting);
-  expect(g.seq).toBe(h.seq);
-  expect(Math.abs(r.host.target() - r.guest.target())).toBeLessThan(tol);
+  r.guests.forEach((guest, i) => {
+    if (r.left[i] || !r.links[i].up) return; // away: checked once they are back
+    const g = guest.model;
+    expect(g.movieId).toBe(h.movieId);
+    expect(g.playing).toBe(h.playing);
+    expect(g.waiting).toBe(h.waiting);
+    expect(g.seq).toBe(h.seq);
+    expect(Math.abs(r.host.target() - guest.target())).toBeLessThan(tol);
+  });
 }
 
 const run = (ms: number) => vi.advanceTimersByTimeAsync(ms);
@@ -349,49 +414,200 @@ describe("connection drops", () => {
   });
 });
 
+describe("a room with several guests", () => {
+  it("four guests with different clocks all land on the host's time", async () => {
+    const r = room({ guests: 4, skews: [-7000, 3000, 9000, 0], link: { latency: 80, jitter: 40 } });
+    await run(4000);
+    r.guests[2].open(MOVIE);
+    await run(10_000);
+    await expectInSync(r);
+    expect(r.host.model.openedBy).toBe("Kabir");
+    expect(r.host.target()).toBeGreaterThan(9);
+    r.stop();
+  });
+
+  it("everyone clicks at once, over and over: all five end up agreeing", async () => {
+    const r = room({ guests: 4, link: { latency: 90, jitter: 70 }, seed: 11 });
+    await run(3000);
+    r.host.open(MOVIE);
+    await run(2000);
+    const random = rng(5);
+    const everyone = [r.host, ...r.guests];
+    for (let i = 0; i < 200; i++) {
+      // Several people in the very same millisecond.
+      for (const c of everyone) {
+        if (random() < 0.35) {
+          const x = random();
+          if (x < 0.4) c.pause();
+          else if (x < 0.8) c.play();
+          else c.seek(random() * 500);
+        }
+      }
+      await run(Math.floor(random() * 150));
+    }
+    await run(3000);
+    await expectInSync(r);
+    r.stop();
+  });
+
+  it("one guest drops: everyone holds; 'Start without Riya' carries on; Riya rejoins in step", async () => {
+    const r = room({ guests: 3 });
+    await run(2000);
+    r.host.open(MOVIE);
+    await run(5000);
+    r.drop(1, true);
+    await run(1000);
+    expect(r.host.model.waiting).toBe(true);
+    expect(r.host.model.waitReason).toBe("reconnecting");
+    expect(r.host.model.waitName).toBe("Riya");
+    expect(r.host.model.waitId).toBe(r.ids[1]);
+    // The others are held too, at the same spot.
+    await expectInSync(r);
+    expect(r.guests[0].model.waiting).toBe(true);
+
+    r.host.continueSolo();
+    await run(1000);
+    expect(r.host.model.waiting).toBe(false);
+    expect(r.host.model.solo).toBe(true);
+    const before = r.host.target();
+    await run(20_000);
+    expect(r.host.target()).toBeGreaterThan(before + 19);
+    // Meera and Kabir watched along the whole time.
+    await expectInSync(r);
+
+    r.drop(1, false);
+    await run(3000);
+    expect(r.host.model.solo).toBe(false);
+    await expectInSync(r);
+    expect(Math.abs(r.guests[1].target() - r.host.target())).toBeLessThan(0.15);
+    r.stop();
+  });
+
+  it("two guests loading slowly: waits for both, names one at a time, resumes when both are ready", async () => {
+    const r = room({ guests: 3 });
+    await run(2000);
+    r.host.open(MOVIE);
+    await run(3000);
+    r.buffered.guest = 1;
+    r.buffered.g2 = 1;
+    await run(1000);
+    expect(r.host.model.waitReason).toBe("loading");
+    const first = r.host.model.waitName;
+    expect(["Meera", "Kabir"]).toContain(first);
+    // The named person stays the same while they're still loading (no flicker).
+    for (let i = 0; i < 8; i++) {
+      await run(250);
+      expect(r.host.model.waitName).toBe(first);
+    }
+    // They're ready; now the other one is named.
+    if (first === "Meera") r.buffered.guest = 1e9;
+    else r.buffered.g2 = 1e9;
+    await run(1000);
+    expect(r.host.model.waiting).toBe(true);
+    expect(r.host.model.waitName).toBe(first === "Meera" ? "Kabir" : "Meera");
+    r.buffered.guest = 1e9;
+    r.buffered.g2 = 1e9;
+    await run(1000);
+    expect(r.host.model.waiting).toBe(false);
+    await expectInSync(r);
+    r.stop();
+  });
+
+  it("someone leaving the room while everyone waits for them lets the rest carry on", async () => {
+    const r = room({ guests: 2 });
+    await run(2000);
+    r.host.open(MOVIE);
+    await run(2000);
+    r.buffered.g1 = 0;
+    await run(1000);
+    expect(r.host.model.waitName).toBe("Riya");
+    r.leave(1);
+    await run(1000);
+    expect(r.host.model.waiting).toBe(false);
+    await expectInSync(r);
+    r.stop();
+  });
+
+  it("a guest who joins late picks up the video at the right spot", async () => {
+    const r = room({ guests: 2 });
+    r.left[1] = true; // Riya isn't here yet
+    await run(2000);
+    r.host.open(MOVIE);
+    await run(30_000);
+    r.left[1] = false; // she joins: her app starts getting the host's state
+    await run(3000);
+    await expectInSync(r);
+    expect(r.guests[1].target()).toBeGreaterThan(30);
+    r.stop();
+  });
+
+  it("only the right guest takes a ping reply, so each learns its own clock", async () => {
+    const r = room({ guests: 3, skews: [-12_000, 0, 12_000], link: { latency: 30 } });
+    await run(8000);
+    r.host.open(MOVIE);
+    await run(5000);
+    for (const g of r.guests) expect(Math.abs(g.hostNow() - Date.now())).toBeLessThan(50);
+    await expectInSync(r, 0.08);
+    r.stop();
+  });
+});
+
 describe("fuzz", () => {
-  // Random networks, random clicking from both sides, random dropouts. Whatever
-  // happens, once the network behaves again both sides must agree.
+  // Random rooms (1 to 4 guests), random networks per guest, random clicking from
+  // everyone, random dropouts and slow downloads. Whatever happens, once the
+  // network behaves again everyone must agree.
   // FUZZ_SEEDS=300 npm test for a longer run.
   const seeds = Number((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env.FUZZ_SEEDS ?? 40);
   for (let seed = 1; seed <= seeds; seed++) {
     it(`random session #${seed}`, async () => {
       const random = rng(seed * 7919);
+      const n = 1 + Math.floor(random() * 4);
       const r = room({
         seed,
-        skew: Math.floor((random() - 0.5) * 20_000),
+        guests: n,
+        skews: Array.from({ length: n }, () => Math.floor((random() - 0.5) * 20_000)),
         link: { latency: 10 + random() * 200, jitter: random() * 150, loss: random() < 0.5 ? 0 : random() * 0.4 },
       });
+      for (const l of r.links) l.latency = 10 + random() * 200;
       await run(3000);
       const movies = [MOVIE, OTHER];
+      const everyone = [r.host, ...r.guests];
+      const until: number[] = r.guests.map(() => 0); // dropped until this time
       for (let i = 0; i < 150; i++) {
-        const who = random() < 0.5 ? r.host : r.guest;
+        const who = everyone[Math.floor(random() * everyone.length)];
+        const g = Math.floor(random() * n);
         const x = random();
         if (x < 0.25) who.play();
         else if (x < 0.5) who.pause();
         else if (x < 0.7) who.seek(random() * 590);
         else if (x < 0.78) who.open(movies[Math.floor(random() * 2)]);
         else if (x < 0.8 && who === r.host) r.host.stopMovie();
-        else if (x < 0.85) r.buffered.guest = random() < 0.5 ? 0.5 : 1e9;
-        else if (x < 0.88) {
-          // A dropout: the network goes for a while.
-          r.link.up = false;
-          r.guestSeen.online = false;
-          r.guestSeen.away = true;
-          r.guest.setLinkDown(true, "Abhinav");
-          await run(1000 + random() * 20_000);
-          r.link.up = true;
-          r.guestSeen.online = true;
-          r.guestSeen.away = false;
-          r.guest.setLinkDown(false, "Abhinav");
-        }
+        else if (x < 0.85) r.buffered[sideKey(g)] = random() < 0.5 ? 0.5 : 1e9;
+        else if (x < 0.88 && until[g] === 0) {
+          // A dropout on one guest's network for a while; the others carry on.
+          r.drop(g, true);
+          until[g] = Date.now() + 1000 + random() * 20_000;
+        } else if (x < 0.9 && who === r.host && r.host.model.waiting) r.host.continueSolo();
         await run(Math.floor(random() * 400));
+        r.guests.forEach((_, k) => {
+          if (until[k] && Date.now() > until[k]) {
+            r.drop(k, false);
+            until[k] = 0;
+          }
+        });
       }
-      // Calm network, everyone has the video ready.
-      r.link.loss = 0;
-      r.link.jitter = 0;
-      r.buffered.guest = 1e9;
+      // Calm network, everyone back and with the video ready.
+      r.guests.forEach((_, k) => {
+        if (until[k]) r.drop(k, false);
+        r.buffered[sideKey(k)] = 1e9;
+      });
+      for (const l of r.links) {
+        l.loss = 0;
+        l.jitter = 0;
+      }
       await run(6000);
+      if ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env.FUZZ_DEBUG)
+        console.log(JSON.stringify({ n, host: r.host.model, guests: r.guests.map((g) => g.model), links: r.links, seen: r.seen }, null, 1));
       await expectInSync(r, 0.25);
       r.stop();
     });
