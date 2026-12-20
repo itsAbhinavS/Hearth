@@ -33,7 +33,7 @@ The videos in these screenshots are abstract test clips made with ffmpeg. Abhina
 
 1. Everyone installs Hearth. On first launch it asks **"What should we call you?"** and only a name and an avatar are stored (no account, no login). The avatar is a cartoon bear, cat, dog, kid or sprout, or just the first letter of the name.
 2. The host drags a video (a movie, a home video, a clip) into Hearth.
-   - Nothing is added straight away. An **Add this video?** pop-up shows a frame from the video, the file, its size and length, and a **Name** box (filled in from the file name, editable). **Upload** adds it, **Cancel** doesn't. Several files at once are asked about one by one.
+   - Nothing is added straight away. An **Add this video?** pop-up shows a frame from the video, the file, its size and length, and a **Display Name** box (filled in from the file name, editable; it is the name everyone sees). **Upload** adds it, **Cancel** doesn't. Several files at once are asked about one by one.
    - Hearth makes **its own copy** in the app's library folder. The original file is never touched or moved.
    - Hearth gives that copy a **video ID**: the BLAKE3 hash of the file. The title is just a label; the ID is what identifies the video.
 3. The host clicks **Host**. Hearth makes an **invite**, a line of text like `hearth-aeb3…`. The host clicks **Copy invite** and sends it to whoever they're watching with (WhatsApp, email, anything). A new room always gets a new invite, so an old one stops working.

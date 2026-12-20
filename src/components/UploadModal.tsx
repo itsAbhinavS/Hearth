@@ -68,7 +68,7 @@ export default function UploadModal({ path, onUpload, onCancel }: { path: string
           <p className="error">{error}</p>
         ) : (
           <label className="upload-name">
-            <span>Name</span>
+            <span>Display Name</span>
             <input
               ref={input}
               className="input"
