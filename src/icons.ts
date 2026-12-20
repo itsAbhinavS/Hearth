@@ -28,5 +28,6 @@ export {
   Shuffle,
   Trash,
   UploadSimple,
+  Users,
   X,
 } from "@phosphor-icons/react";

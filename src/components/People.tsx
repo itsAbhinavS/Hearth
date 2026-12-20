@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Member } from "../api";
 import type { VoiceController, VoiceState } from "../voice";
-import { MicrophoneSlash, SpeakerHigh } from "../icons";
+import { MicrophoneSlash, SpeakerHigh, Users } from "../icons";
 import { avatarUri } from "../avatar";
 import { Face } from "./AvatarPicker";
 
@@ -83,8 +83,8 @@ export default function People({
         );
       })}
       {max !== undefined && (
-        <span className="people-count" title={`Up to ${max} people in a room`}>
-          {members.length}/{max}
+        <span className="people-count" title={`${members.length} of up to ${max} people in the room`}>
+          <Users /> {members.length}/{max}
         </span>
       )}
     </span>

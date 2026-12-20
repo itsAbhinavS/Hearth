@@ -95,10 +95,18 @@ export default function Room({ me, session, voice, partnerNames, base, movies, w
             </span>
           )}
           {session.members.length > 0 && (
-            <People members={session.members} you={session.you} voice={voice} max={session.members.length > 1 ? session.max : undefined} onMe={onProfile} />
+            // Who's here and the count, then your mic: one group. Leaving is set apart.
+            <div className="room-cluster">
+              <People members={session.members} you={session.you} voice={voice} max={session.members.length > 1 ? session.max : undefined} onMe={onProfile} />
+              {voice && others.some((m) => m.online) && (
+                <>
+                  <span className="panel-divider" />
+                  <VoiceButton voice={voice} />
+                </>
+              )}
+            </div>
           )}
-          {voice && others.some((m) => m.online) && <VoiceButton voice={voice} />}
-          <button className="btn ghost small" onClick={onLeave}>
+          <button className="btn room-leave" onClick={onLeave}>
             <SignOut /> {isHost ? "End room" : "Leave"}
           </button>
         </div>
