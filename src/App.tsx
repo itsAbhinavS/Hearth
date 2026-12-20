@@ -152,6 +152,14 @@ export default function App() {
         setNotice(p.reason);
         refreshLibrary();
       }),
+      on<{ titles: string[]; days: number }>("library-expired", (p) => {
+        // Videos nobody opened for 28 days, removed by Hearth itself.
+        const n = p.titles.length;
+        const what = n === 1 ? shortTitle(p.titles[0]) : `${n} videos`;
+        setNotice(`Removed ${what} from this computer: not opened for ${p.days} days.`);
+        refreshLibrary();
+        refreshRemote();
+      }),
       on("remote-library-changed", () => refreshRemote()),
       on("partners-changed", () => loadPartners()),
       on<PartnerStatus>("partner-presence", (st) => partnerSeen(st)),

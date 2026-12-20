@@ -755,6 +755,8 @@ impl Net {
                 if !known(&id) {
                     bail!("not a complete video");
                 }
+                // Someone in the room is watching it from this copy: it's in use.
+                lib.touch(&id);
                 for i in start..start.saturating_add(count.min(16)) {
                     let lib = lib.clone();
                     let id = id.clone();
@@ -1010,6 +1012,26 @@ impl Net {
         self.library_changed().await;
         (self.emit)("download-progress", json!({ "id": id, "progress": 0.0, "done": false, "deleted": true }));
         Ok(())
+    }
+
+    /// Delete every video nobody has opened for `max_age_secs` (28 days in the app),
+    /// except one that is downloading right now. Returns the titles removed.
+    pub async fn remove_unused(&self, max_age_secs: u64) -> Vec<String> {
+        let cutoff = crate::library::now_secs().saturating_sub(max_age_secs);
+        let mut removed = vec![];
+        for (id, title) in self.library.unused_since(cutoff) {
+            if self.downloads.lock().unwrap().contains_key(&id) {
+                continue;
+            }
+            match self.delete_video(&id).await {
+                Ok(()) => {
+                    tracing::info!("{id}: not opened for {} days, removed", max_age_secs / 86_400);
+                    removed.push(title);
+                }
+                Err(e) => tracing::warn!("{id}: couldn't remove an unused video: {e:#}"),
+            }
+        }
+        removed
     }
 
     async fn guest_conn(&self) -> Option<Connection> {

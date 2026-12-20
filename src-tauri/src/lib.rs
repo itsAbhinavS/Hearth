@@ -84,6 +84,24 @@ async fn library_import(state: State<'_>, path: String, title: Option<String>) -
     Ok(info)
 }
 
+/// Videos nobody has opened for 28 days are removed by themselves: shortly after
+/// start (once the window is listening), then every hour. HEARTH_UNUSED_SECS sets a
+/// shorter age for testing.
+fn remove_unused_videos(net: Arc<Net>, emit: Emit) {
+    let max_age = std::env::var("HEARTH_UNUSED_SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(library::UNUSED_DAYS * 86_400);
+    let first = std::env::var("HEARTH_UNUSED_FIRST_SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(30);
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(first)).await;
+        loop {
+            let removed = net.remove_unused(max_age).await;
+            if !removed.is_empty() {
+                emit("library-expired", json!({ "titles": removed, "days": max_age / 86_400 }));
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+        }
+    });
+}
+
 /// What the upload pop-up shows before a video is added: its name, size, length and
 /// a poster frame (a JPEG data URL; empty when ffmpeg can't make one).
 #[tauri::command]
@@ -302,6 +320,7 @@ pub fn run() {
             net.set_name(profile.display_name());
             net.set_avatar(&profile.avatar());
             let updater = start_updater(app, &dir, emit.clone())?;
+            remove_unused_videos(net.clone(), emit.clone());
             app.manage(Arc::new(AppState {
                 profile,
                 library,

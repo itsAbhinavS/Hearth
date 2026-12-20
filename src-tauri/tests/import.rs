@@ -62,3 +62,56 @@ async fn named_upload_and_delete() {
     assert_eq!(again.id, info.id);
     std::fs::remove_dir_all(&dir).ok();
 }
+
+#[tokio::test]
+async fn videos_not_opened_for_28_days_are_removed() {
+    let Ok(videos) = std::env::var("HEARTH_TEST_VIDEOS") else {
+        eprintln!("HEARTH_TEST_VIDEOS not set, skipping");
+        return;
+    };
+    use hearth_lib::library::{now_secs, UNUSED_DAYS};
+    let path = videos.split(';').next().unwrap();
+    let dir = std::env::temp_dir().join(format!("hearth-unused-{}", std::process::id()));
+    let day = 86_400;
+    let lib = Library::open(&dir).unwrap();
+    let old = lib.import(path.into(), "Old trip", Arc::new(|_: &str, _: f64| {})).await.unwrap();
+    let opened = dir.join("library").join(&old.id).join("opened");
+    assert!(opened.exists(), "adding a video counts as opening it");
+
+    // A second video, partly downloaded and opened today.
+    let mut fresh = lib.manifest(&old.id).unwrap();
+    fresh.id = blake3::hash(b"another video").to_hex().to_string();
+    fresh.title = "Fresh one".into();
+    lib.create_partial(fresh.clone()).unwrap();
+
+    // The first was last opened 29 days ago; a library from before Hearth kept track
+    // (no "opened" file) counts from today.
+    std::fs::write(&opened, (now_secs() - 29 * day).to_string()).unwrap();
+    std::fs::remove_file(dir.join("library").join(&fresh.id).join("opened")).unwrap();
+    drop(lib);
+    let lib = Library::open(&dir).unwrap();
+    let cutoff = now_secs() - UNUSED_DAYS * day;
+    assert_eq!(lib.unused_since(cutoff), vec![(old.id.clone(), "Old trip".to_string())]);
+
+    // Opening it again resets the clock.
+    lib.touch(&old.id);
+    assert!(lib.unused_since(cutoff).is_empty());
+    std::fs::write(&opened, (now_secs() - 29 * day).to_string()).unwrap();
+    drop(lib);
+
+    // The app's check removes only the one nobody opened, from memory and disk.
+    let lib = Library::open(&dir).unwrap();
+    let net = hearth_lib::net::Net::new(lib.clone(), Arc::new(|_: &str, _| {}), &dir).await.unwrap();
+    let removed = net.remove_unused(UNUSED_DAYS * day).await;
+    assert_eq!(removed, vec!["Old trip".to_string()]);
+    assert!(lib.info(&old.id).is_none());
+    assert!(lib.info(&fresh.id).is_some(), "opened recently, kept");
+    assert!(!dir.join("library").join(&old.id).exists());
+    // Day 27 is still fine.
+    std::fs::write(dir.join("library").join(&fresh.id).join("opened"), (now_secs() - 27 * day).to_string()).unwrap();
+    let lib2 = Library::open(&dir).unwrap();
+    assert!(lib2.unused_since(now_secs() - UNUSED_DAYS * day).is_empty());
+    net.shutdown().await;
+    drop(net);
+    std::fs::remove_dir_all(&dir).ok();
+}

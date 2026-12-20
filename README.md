@@ -58,6 +58,7 @@ The videos in these screenshots are abstract test clips made with ffmpeg. Abhina
     - A guest who deletes their copy sees it as **Not downloaded** again and can download it again while the host still has it.
     - When the host deletes it, it leaves the room's library; guests who downloaded it keep their own copy. Once nobody has it, it's gone.
     - The host can't delete a video someone is watching from them; the bin says who's watching.
+    - Videos clean themselves up: one that hasn't been opened on a computer for **28 days** is removed from it automatically, and Hearth says so ("Removed Ember from this computer: not opened for 28 days."). Playing it, or a friend in your room watching it from your copy, counts as opening it. The check runs shortly after Hearth starts and then every hour, and never touches a video that's downloading.
 11. When the host ends the session, every guest goes back to the home screen. Their downloaded (or partly downloaded) video stays on their machine for next time.
 12. Voice chat runs inside the app over the same connection (headphones are needed, otherwise the video sound from the speakers goes back into the mic).
 
@@ -205,7 +206,7 @@ cd src-tauri
 HEARTH_TEST_VIDEOS="C:/videos/sample.mkv" cargo test -- --nocapture
 ```
 
-- `tests/import.rs`: import, video ID, same file gives the same ID, library survives a restart, the name given in the upload pop-up, deleting a video (even while its file is open) and adding it again.
+- `tests/import.rs`: import, video ID, same file gives the same ID, library survives a restart, the name given in the upload pop-up, deleting a video (even while its file is open) and adding it again, and removing videos not opened for 28 days (older libraries start counting from the update).
 - `tests/scenarios.rs`: joining, refusing and reconnecting between several app cores at once (see Status).
 - `tests/resume_download.rs`: a download cut off twice still finishes and matches the host's hash; a guest who deletes their copy (also mid-download) can download it again, and once the host deletes it too it's gone.
 - `tests/update.rs`: the updater against a local server: no release yet, same or older versions, forged or altered manifests, offline then back online, pause and resume with HTTP ranges, cancel, a dropped connection that resumes by itself, a damaged download that is thrown away and never run, a server that ignores ranges, and a half-finished download from last time.

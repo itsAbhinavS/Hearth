@@ -5,6 +5,8 @@
 //!   manifest.json  id, title, size, duration and the BLAKE3 hash of every 1 MiB chunk
 //!   thumb.jpg      poster frame
 //!   have.bin       only while partly downloaded: one byte per chunk (1 = have it)
+//!   opened         when it was last opened (unix seconds): a video nobody opens for
+//!                  UNUSED_DAYS is deleted by itself (Net::remove_unused)
 //!
 //! The video ID is the BLAKE3 hash of movie.mp4, so the same file has the same ID
 //! on every machine. That is how someone who already downloaded a video skips it.
@@ -25,6 +27,16 @@ use tokio::sync::watch;
 use crate::media;
 
 pub const CHUNK_SIZE: u64 = 1 << 20;
+
+/// A video that isn't opened for this many days is removed from the computer.
+pub const UNUSED_DAYS: u64 = 28;
+
+/// "opened" is only rewritten when it's this much out of date, not on every read.
+const OPENED_GRANULARITY_SECS: u64 = 3600;
+
+pub fn now_secs() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -101,6 +113,8 @@ struct Entry {
     have: Vec<bool>,
     have_count: u32,
     has_thumb: bool,
+    /// When it was last opened (unix seconds).
+    opened: u64,
 }
 
 impl Entry {
@@ -164,6 +178,30 @@ impl Library {
 
     fn dir(&self, id: &str) -> PathBuf {
         self.root.join(id)
+    }
+
+    /// Someone opened this video (played it here, or a friend in the room is watching
+    /// it from this copy). Keeps it from being removed as unused.
+    pub fn touch(&self, id: &str) {
+        let now = now_secs();
+        let mut entries = self.entries.lock().unwrap();
+        let Some(e) = entries.get_mut(id) else { return };
+        if now.saturating_sub(e.opened) < OPENED_GRANULARITY_SECS {
+            return;
+        }
+        e.opened = now;
+        drop(entries);
+        if let Err(err) = fs::write(self.dir(id).join("opened"), now.to_string()) {
+            tracing::warn!("{id}: couldn't save when it was opened: {err}");
+        }
+    }
+
+    /// Videos last opened before `cutoff` (unix seconds): id and title.
+    pub fn unused_since(&self, cutoff: u64) -> Vec<(String, String)> {
+        let entries = self.entries.lock().unwrap();
+        let mut out: Vec<_> = entries.values().filter(|e| e.opened < cutoff).map(|e| (e.manifest.id.clone(), e.manifest.title.clone())).collect();
+        out.sort();
+        out
     }
 
     pub fn movie_path(&self, id: &str) -> PathBuf {
@@ -272,6 +310,8 @@ impl Library {
         let n = manifest.chunk_count() as usize;
         fs::write(dir.join("have.bin"), vec![0u8; n])?;
         fs::write(dir.join("manifest.json"), serde_json::to_vec_pretty(&manifest)?)?;
+        let opened = now_secs();
+        fs::write(dir.join("opened"), opened.to_string())?;
         self.entries.lock().unwrap().insert(
             manifest.id.clone(),
             Entry {
@@ -279,6 +319,7 @@ impl Library {
                 have: vec![false; n],
                 have_count: 0,
                 has_thumb: false,
+                opened,
             },
         );
         Ok(())
@@ -397,6 +438,7 @@ impl Library {
 
         if let Some(existing) = self.info(&id) {
             if existing.status == "ready" {
+                self.touch(&id);
                 return Ok(existing);
             }
             // A half-downloaded copy of the same video: replace it with this complete one.
@@ -417,6 +459,8 @@ impl Library {
             added_at: SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs(),
         };
         fs::write(work.join("manifest.json"), serde_json::to_vec_pretty(&manifest)?)?;
+        let opened = now_secs();
+        fs::write(work.join("opened"), opened.to_string())?;
         fs::rename(work, self.dir(&id)).context("moving the video into the library")?;
 
         let n = manifest.chunk_count() as usize;
@@ -425,6 +469,7 @@ impl Library {
             have: vec![true; n],
             have_count: n as u32,
             has_thumb,
+            opened,
         };
         let info = entry.info();
         self.entries.lock().unwrap().insert(id, entry);
@@ -471,11 +516,21 @@ fn load_entry(dir: &Path) -> Result<Entry> {
         Err(_) => vec![true; n],
     };
     let have_count = have.iter().filter(|&&h| h).count() as u32;
+    // Videos from before Hearth kept track have no "opened" yet: their 28 days start now.
+    let opened = match fs::read_to_string(dir.join("opened")).ok().and_then(|s| s.trim().parse::<u64>().ok()) {
+        Some(t) => t,
+        None => {
+            let now = now_secs();
+            let _ = fs::write(dir.join("opened"), now.to_string());
+            now
+        }
+    };
     Ok(Entry {
         has_thumb: dir.join("thumb.jpg").exists(),
         manifest,
         have,
         have_count,
+        opened,
     })
 }
 

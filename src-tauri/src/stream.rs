@@ -64,6 +64,8 @@ fn parse_range(headers: &HeaderMap, size: u64) -> Option<(u64, u64)> {
 }
 
 async fn movie(State(ctx): State<Ctx>, Path(id): Path<String>, headers: HeaderMap) -> Response {
+    // Playing it here counts as opening it (see Library::touch).
+    ctx.library.touch(&id);
     // Guest side: make sure the download is running before we start waiting on it.
     if !ctx.library.is_complete(&id) {
         if let Err(e) = ctx.net.ensure_download(&id).await {
