@@ -88,7 +88,7 @@ Everyone is on a **different network** (different cities, different ISPs, mobile
 Netflix-inspired dark cinema look, but with Hearth's own identity (no Netflix logo or font).
 
 - Background `#141414`, accent red `#E50914`, white text, **Inter** font.
-- **HEARTH** wordmark in red.
+- **Hearth** wordmark in red (capital H, the rest lower case).
 - Screens:
   1. **Welcome**: a one-line intro, then "What should we call you?" with the avatar panel on the same page.
   - **Profile**: click your own name or avatar (on Home, in the room or in the player) for a small pop-up over a frosted backdrop: rename yourself or pick another avatar. Everyone in the room sees it at once.

@@ -62,7 +62,7 @@ p {
   align-items: center;
   gap: 0.28em;
   font-weight: 900;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.01em;
   color: var(--red);
   text-shadow: 0 2px 12px rgba(229, 9, 20, 0.35);
   line-height: 1;
