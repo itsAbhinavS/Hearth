@@ -64,7 +64,7 @@ node scripts/release.mjs sign "notes"  # sign a release: release/latest.json + i
 ## Rules
 
 - Keep files LF (`.gitattributes` sets this). `core.autocrlf` is on for this machine.
-- Releases: the version lives in `tauri.conf.json`, `Cargo.toml` and `package.json`; bump all three. Sign with `scripts/release.mjs` (key in `~/.hearth/update-signing-key.pem`, never in the repo) and upload `release/latest.json` plus the installer to a GitHub release tagged `v<version>`. Publishing a release forces every user to update, so only do it when the owner asks.
+- Releases: the version lives in `tauri.conf.json`, `Cargo.toml` and `package.json`; bump all three. Sign with `scripts/release.mjs` (key in `~/.hearth/update-signing-key.pem`, never in the repo) and upload `release/latest.json` plus the installer to a GitHub release tagged `v<version>`. Publishing a release forces every user to update, so only do it when the owner asks. The README's download links name the installer file (`Hearth_<version>_x64-setup.exe`), so update them with every release.
 - ffmpeg isn't bundled. The app finds it next to the exe, on PATH, or in a winget install, and offers a one-click winget install. Only the host needs it.
 - Git: use git-flow branches. `main` is for stable versions, `develop` is the working branch, and each piece of work goes on a `feature/*` branch that's fast-forward merged into develop. Write commit messages in the owner's plain style, with no AI co-author lines. Push at most 8 commits a day; any extra stay local.
 

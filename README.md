@@ -4,31 +4,39 @@ Watch videos together with friends and family in different places, as if you wer
 
 Hearth is a desktop app for friends and family in different places to watch a video that sits on **one person's own computer** (a movie, a show, a home video, a short clip, anything), together and in sync, while talking over voice. There is no streaming service and no central server holding the video. The person who has it **hosts a session on their own machine**, up to four others join with an **invite** the host copies and sends them (rooms hold **5 people**, the host included), and the video is streamed to them peer-to-peer while it is being downloaded, the way a YouTube video plays while it loads.
 
+## Download
+
+**[Download Hearth for Windows](https://github.com/itsAbhinavS/Hearth/releases/latest/download/Hearth_0.2.0_x64-setup.exe)** (version 0.2.0, about 6.5 MB, Windows 10 and 11, 64-bit). Release notes are on the [releases page](https://github.com/itsAbhinavS/Hearth/releases/latest).
+
+The installer isn't code-signed yet, so Windows may say "Windows protected your PC". Click **More info**, then **Run anyway**. Everyone in a room needs the same version, and Hearth keeps itself up to date after that.
+
 ## Screenshots
 
-![Home screen with the library and a remembered friend](docs/screenshots/home.jpg)
+![Home screen with the library and a remembered friend online](docs/screenshots/home.jpg)
 
 | | |
 |---|---|
-| ![Intro screen on first launch](docs/screenshots/welcome.jpg) | ![The host lets a friend in, with Remember ticked](docs/screenshots/join-request.jpg) |
-| **First launch.** A one-line welcome, then just a name. No account. | **Join request.** The host decides who gets in. Remember makes them a trusted contact. |
-| ![Room as the host, with the invite and both people online](docs/screenshots/room.jpg) | ![A friend's Home screen when the host opens their room](docs/screenshots/partner-home.jpg) |
-| **Room.** The invite, who's here, voice and the shared library. | **Remembered friends.** No invite next time: Hearth says the room is open, one click to join. |
-| ![Shared loading screen while the guest is still downloading](docs/screenshots/loading.jpg) | ![The player with synced controls](docs/screenshots/player.jpg) |
-| **Shared loading screen.** Both wait while the guest's download catches up. | **Player.** Play, pause and seek stay in sync, controls fade while watching. |
+| ![Intro screen on first launch](docs/screenshots/welcome.jpg) | ![Name and avatar picker on first launch](docs/screenshots/name.jpg) |
+| **First launch.** A one-line welcome. No account. | **Your name and avatar.** Type a name and pick an avatar on the same page, or keep your first letter. |
+| ![Profile pop-up over a frosted backdrop](docs/screenshots/profile.jpg) | ![The host lets a friend in, with Remember ticked](docs/screenshots/join-request.jpg) |
+| **Profile.** Click your own name or avatar to rename yourself or pick another avatar. Everyone in the room sees it at once. | **Join request.** The host decides who gets in. Remember makes them a trusted contact. |
+| ![Room as the host, with three people in it](docs/screenshots/room.jpg) | ![A friend's Home screen when the host opens their room](docs/screenshots/friend-home.jpg) |
+| **Room.** Up to 5 people, everyone's avatar at the top, the invite and the shared library. | **Remembered friends.** No invite next time: Hearth says the room is open, one click to join. |
+| ![Shared loading screen while a guest is still downloading](docs/screenshots/loading.jpg) | ![The player with everyone's avatars and the mic](docs/screenshots/player.jpg) |
+| **Shared loading screen.** Everyone waits while a guest's download catches up. | **Player.** Play, pause and seek stay in sync; avatars, mic and controls fade while watching. |
 
-The videos in these screenshots are abstract test clips made with ffmpeg.
+The videos in these screenshots are abstract test clips made with ffmpeg. Abhinav, Meera and Riya are demo names.
 
 ---
 
 ## The idea in plain words
 
-1. Everyone installs Hearth. On first launch it asks **"What should we call you?"** and only a name is stored (no account, no login).
+1. Everyone installs Hearth. On first launch it asks **"What should we call you?"** and only a name and an avatar are stored (no account, no login). The avatar is a cartoon bear, cat, dog, kid or sprout, or just the first letter of the name.
 2. The host drags a video (a movie, a home video, a clip) into Hearth.
    - Hearth makes **its own copy** in the app's library folder. The original file is never touched or moved.
    - Hearth gives that copy a **video ID**: the BLAKE3 hash of the file. The title is just a label; the ID is what identifies the video.
 3. The host clicks **Host**. Hearth makes an **invite**, a line of text like `hearth-aeb3…`. The host clicks **Copy invite** and sends it to whoever they're watching with (WhatsApp, email, anything). A new room always gets a new invite, so an old one stops working.
-4. A guest clicks **Join**, pastes the invite, and the host gets **"<name> wants to join. Accept?"**. If several people ask at once, the prompts queue up and the host answers them one by one ("1 more person is waiting to join after Meera"). Everyone in the room shows at the top right as a coloured avatar with an online dot, a mic-off badge and a green glow while they talk, plus a count like **3/5**. A full room tells a sixth person so straight away, without asking the host.
+4. A guest clicks **Join**, pastes the invite, and the host gets **"<name> wants to join. Accept?"**. If several people ask at once, the prompts queue up and the host answers them one by one ("1 more person is waiting to join after Meera"). Everyone in the room shows at the top right with their avatar, an online dot, a mic-off badge and a green glow while they talk, plus a count like **3/5**. A full room tells a sixth person so straight away, without asking the host.
    - **Remember** (ticked by default on the accept prompt) remembers each other. Next time there's no invite and no prompt: each Home screen shows the other with a live status (**Online**, **Hosting now**, **Offline**), and when the host opens a room the other person gets **"<name> opened their room. Join now?"** and joins with one click. Either side can **Forget** the other.
 5. The guest sees the host's library. For every video Hearth compares the **video ID** with the guest's own library:
    - **Ready**: the guest already has this exact file (same ID), so nothing is downloaded again, even across many sessions.
@@ -67,7 +75,7 @@ Everyone is on a **different network** (different cities, different ISPs, mobile
 | Play while downloading | Local HTTP range server in the Rust core (`127.0.0.1`) | The player asks for byte ranges; the core serves them from disk or fetches those chunks from the host first |
 | Sync | Host is the clock | Every play/pause/seek goes through the host. Small drift is corrected by nudging playback speed, big drift by seeking |
 | Voice | Mic captured in the WebView with Chromium echo cancellation, noise suppression and auto gain, Opus 32 kbps / 20 ms frames (WebCodecs), sent as **QUIC datagrams** on the same connection | Same voice processing as a Meet call (and it cancels the video sound the app plays), no extra native libraries, and datagrams are never queued behind video data or retransmitted late |
-| Distribution | Installer `.exe` on GitHub Releases + Tauri updater | Friends and family download once, updates arrive automatically |
+| Distribution | Installer `.exe` on GitHub Releases + Hearth's own signed updater (`update.rs`) | Friends and family download once, updates arrive automatically |
 
 ### Shared buffering rules
 
@@ -88,13 +96,14 @@ Everyone is on a **different network** (different cities, different ISPs, mobile
 Netflix-inspired dark cinema look, but with Hearth's own identity (no Netflix logo or font).
 
 - Background `#141414`, accent red `#E50914`, white text, **Inter** font.
-- **Hearth** wordmark in red (capital H, the rest lower case).
+- **Hearth** wordmark in red (capital H, the rest lower case) beside the heart shield. The app icon is the same shield on a dark rounded tile.
+- No Windows title bar: Hearth draws its own minimise, maximise and close buttons in the Windows style (flat, thin glyphs, red close on hover).
 - Screens:
   1. **Welcome**: a one-line intro, then "What should we call you?" with the avatar panel on the same page.
   - **Profile**: click your own name or avatar (on Home, in the room or in the player) for a small pop-up over a frosted backdrop: rename yourself or pick another avatar. Everyone in the room sees it at once.
   - **Avatars**: one scrolling panel under the name. Shuffle comes first, then the first letter of your name (the default), then bears, cats, dogs, kids and sprouts all mixed together. They come from [DiceBear](https://www.dicebear.com)'s "For kids" styles (Bears, Cats, Dogs, Jonna Kids, Sprouts, all CC0 1.0 by DiceBear) and are drawn on each computer from a short `style:seed`, so nothing is downloaded and only that text is sent to the others.
-  2. **Home**: big **Host** and **Join** buttons.
-  3. **Room**: top bar with host and guest names and online dots, library as poster rows with Ready / Partial / Not downloaded tags, drag-and-drop to import.
+  2. **Home**: big **Host** and **Join** buttons, remembered friends and family with their live status, and the library in a frosted panel over a fixed red glow.
+  3. **Room**: top bar with everyone's avatars, mic state and a **3/5** count, the invite with one **Copy invite** button, library as poster rows with Ready / Partial / Not downloaded tags, drag-and-drop to import.
   4. **Player**: full screen, custom red controls, everyone's avatars and mic state, the shared loading overlay.
 
 ---
@@ -110,7 +119,7 @@ Hearth/
     src/invite.rs   room invites (host's endpoint ID + room secret)
     src/stream.rs   local HTTP range server used by the player
     src/update.rs   forced updates from GitHub Releases
-    src/profile.rs  the user's name
+    src/profile.rs  the user's name and avatar
   scripts/release.mjs  signs a release for the updater
 ```
 
@@ -118,9 +127,9 @@ App data (library, manifests, name) lives in `%APPDATA%/Hearth`. Set `HEARTH_DAT
 
 ## Installing
 
-1. Download `Hearth_<version>_x64-setup.exe` and run it. It installs for the current user only, so no admin rights are needed.
+1. [Download the installer](https://github.com/itsAbhinavS/Hearth/releases/latest/download/Hearth_0.2.0_x64-setup.exe) (`Hearth_<version>_x64-setup.exe` from the [latest release](https://github.com/itsAbhinavS/Hearth/releases/latest)) and run it. It installs for the current user only, so no admin rights are needed.
 2. Windows shows **"Windows protected your PC"** because the installer isn't code-signed yet. Click **More info → Run anyway** (once).
-3. First launch: Hearth asks for your name.
+3. First launch: Hearth asks for your name and lets you pick an avatar.
 4. **Host only:** the first time you add a video, Hearth offers **Install ffmpeg** (free, one click, uses winget). Guests never need it.
 5. The first time you host, Windows Firewall may ask to allow Hearth on the network. Allow it, otherwise others can't connect to you directly.
 6. The first time you turn the mic on, Hearth asks for microphone permission.
@@ -203,7 +212,7 @@ HEARTH_TEST_VIDEOS="C:/videos/sample.mkv" cargo test -- --nocapture
 
 Working:
 
-- Custom window frame: no Windows title bar, Hearth's own top bar is the drag area with its own minimize / maximize / close (they fade out with the player controls during a video), a slim floating scrollbar inset from the window edge (drag it or click the track), top bar turns solid on scroll
+- Custom window frame: no Windows title bar, Hearth's own top bar is the drag area with Windows-style minimize / maximize / close (they fade out with the player controls during a video), a slim floating scrollbar inset from the window edge (drag it or click the track), top bar turns solid on scroll
 - One-line intro and name screen with an avatar picker on first launch, profile pop-up to rename yourself or change avatar at any time (shown to everyone in the room straight away), Netflix-style home, library with posters and Ready / Partial / Not downloaded tags
 - Import by drag and drop or file picker, ffmpeg conversion (remux when possible, GPU encode otherwise), BLAKE3 video ID
 - Host with an invite (endpoint ID + room secret), join, host approval, online / offline status, "host ended the session"
@@ -216,10 +225,11 @@ Working:
 - Remembered friends and family: every install keeps one permanent device key, so its iroh ID never changes. A remembered person joins straight from the Home screen with no invite or prompt. Live presence (online / hosting) over a separate small protocol that only answers trusted devices, checked every 15 s and pushed instantly when someone opens a room
 - Voice chat: mic button in the room and the player (off until pressed, Windows / WebView asks for mic permission the first time), live level ring, speaking glow and a volume slider per person (click their avatar), the host forwards each voice to the others, ~60 ms jitter buffer that drops old audio so the delay never grows
 
+- First release, [v0.2.0](https://github.com/itsAbhinavS/Hearth/releases/tag/v0.2.0), published with a signed `latest.json`
 - Required updates: checks GitHub Releases at launch and hourly (every 30 s while offline), blocking update screen with progress, pause / resume / cancel, signed and hash-checked before the installer runs
 
 Not done yet:
 
 1. Posters for videos the guest hasn't downloaded yet
 2. Subtitles
-3. Publish the first signed release on GitHub (`node scripts/release.mjs sign`)
+3. Code-sign the installer, so Windows stops showing "Windows protected your PC"
