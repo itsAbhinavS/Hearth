@@ -42,13 +42,17 @@ The videos in these screenshots are abstract test clips made with ffmpeg. Abhina
    - **Ready**: the guest already has this exact file (same ID), so nothing is downloaded again, even across many sessions.
    - **Partial 40%**: part of it was downloaded before; Hearth resumes from where it stopped.
    - **Not downloaded**: it will be streamed and saved as it plays.
-6. Anyone presses **Play**. Everyone else gets **"<name> started <video>. Watch together?"**, opens it, and lands at the same position.
+6. Anyone in the room, host or guest, can start any video. **Each video is its own small room inside the room**:
+   - Everyone who isn't watching anything gets **"<name> started <video>. Watch together?"**. The video waits for them until they open it or say **Not now**.
+   - A video that's on shows **Watching** with the faces of the people in it on its library card. Click it to walk in at the same spot.
+   - Several videos can be on at once, each with its own people (Abhinav and Meera on one, Riya on another). Starting another video moves you to it, and a video ends when the last person leaves it.
+   - Voice stays room-wide: everyone hears everyone, whatever they're watching. In the player, people in another video show dimmed, with what they're watching.
 7. While watching, the video keeps downloading in the background, **playhead first**. Every piece that arrives is saved, so by the end the guest has the full copy.
-8. Either person can play, pause and seek. The other side follows.
-9. If a guest's download falls behind the playback, **everyone's player pauses** and shows a loading screen:
+8. Anyone in a video can play, pause and seek it, whether or not the host is watching. Everyone in that video follows.
+9. If a guest's download falls behind the playback, **everyone in that video pauses** and sees a loading screen (other videos carry on):
    - Everyone else sees: *"<guest> is still loading… 63%. Please wait."*
    - That guest sees: *"Loading from <host>'s device… 63%."*
-   Everyone resumes together once there is enough buffered. The host can **Start without <name>** if someone's connection dropped or they haven't opened the video.
+   Everyone resumes together once there is enough buffered. Anyone else in the video can press **Start without <name>** if someone's connection dropped or they haven't opened it yet.
 10. When the host ends the session, every guest goes back to the home screen. Their downloaded (or partly downloaded) video stays on their machine for next time.
 11. Voice chat runs inside the app over the same connection (headphones are needed, otherwise the video sound from the speakers goes back into the mic).
 
@@ -73,14 +77,14 @@ Everyone is on a **different network** (different cities, different ISPs, mobile
 | Player | HTML5 `<video>` inside the app, custom controls | Full control over play, pause, seek, buffering and the sync overlay |
 | Icons | [Phosphor Icons](https://github.com/phosphor-icons/homepage) (`@phosphor-icons/react`), **fill** weight only | MIT, free for commercial use, one consistent set. Rules in CLAUDE.md |
 | Play while downloading | Local HTTP range server in the Rust core (`127.0.0.1`) | The player asks for byte ranges; the core serves them from disk or fetches those chunks from the host first |
-| Sync | Host is the clock | Every play/pause/seek goes through the host. Small drift is corrected by nudging playback speed, big drift by seeking |
+| Sync | Host is the clock, one state per video | The host's app keeps every video that's on, with its play state and its people. Who is in which video comes from each person's status (twice a second), so a lost message never leaves anyone stuck. Every play/pause/seek goes through the host. Small drift is corrected by nudging playback speed, big drift by seeking |
 | Voice | Mic captured in the WebView with Chromium echo cancellation, noise suppression and auto gain, Opus 32 kbps / 20 ms frames (WebCodecs), sent as **QUIC datagrams** on the same connection | Same voice processing as a Meet call (and it cancels the video sound the app plays), no extra native libraries, and datagrams are never queued behind video data or retransmitted late |
 | Distribution | Installer `.exe` on GitHub Releases + Hearth's own signed updater (`update.rs`) | Friends and family download once, updates arrive automatically |
 
 ### Shared buffering rules
 
 - Each side reports "seconds buffered ahead of the playhead" twice a second.
-- If anyone drops below **3 s**, the host pauses every player and shows the loading screen with the slow person's name and download %.
+- If anyone in a video drops below **3 s**, the host pauses that video for everyone in it and shows the loading screen with the slow person's name and download %. Other videos keep playing.
 - Playback resumes for everyone when everyone has at least **15 s** buffered. The gap stops it from flickering.
 - Drift under 0.5 s is fixed by playing at 0.95x / 1.05x for a moment. Bigger drift snaps to the host's position.
 
@@ -221,7 +225,7 @@ Working:
 - Same video ID on the guest's side = no download again, partial downloads resume
 - Play while downloading (playhead first, background fill, every chunk verified)
 - "<name> started <video>. Watch together?" prompt
-- Synced play / pause / seek from anyone in the room, drift correction, shared loading screen with name and %, "Start without <name>" for the host
+- Synced play / pause / seek from anyone in the room, drift correction, shared loading screen with name and %, "Start without <name>" for anyone in the video; every video its own little room (several at once, walk in at the same spot)
 - Remembered friends and family: every install keeps one permanent device key, so its iroh ID never changes. A remembered person joins straight from the Home screen with no invite or prompt. Live presence (online / hosting) over a separate small protocol that only answers trusted devices, checked every 15 s and pushed instantly when someone opens a room
 - Voice chat: mic button in the room and the player (off until pressed, Windows / WebView asks for mic permission the first time), live level ring, speaking glow and a volume slider per person (click their avatar), the host forwards each voice to the others, ~60 ms jitter buffer that drops old audio so the delay never grows
 

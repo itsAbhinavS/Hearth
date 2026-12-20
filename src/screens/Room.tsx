@@ -32,6 +32,8 @@ type Props = {
   partnerNames: string[];
   base: string;
   movies: MovieInfo[];
+  /** Who is watching each video that's on, by video id. */
+  watchers: Record<string, Member[]>;
   onPick: (m: MovieInfo) => void;
   onImported: () => void;
   onLeave: () => void;
@@ -43,7 +45,7 @@ export function listNames(names: string[]) {
   return names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
 
-export default function Room({ me, session, voice, partnerNames, base, movies, onPick, onImported, onLeave, onProfile }: Props) {
+export default function Room({ me, session, voice, partnerNames, base, movies, watchers, onPick, onImported, onLeave, onProfile }: Props) {
   const [copied, setCopied] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const page = useRef<HTMLDivElement>(null);
@@ -132,7 +134,7 @@ export default function Room({ me, session, voice, partnerNames, base, movies, o
         <div className="row">
           {isHost && <ImportZone onImported={onImported} />}
           {movies.map((m) => (
-            <MovieCard key={m.id} movie={m} base={base} onClick={() => onPick(m)} />
+            <MovieCard key={m.id} movie={m} base={base} watchers={watchers[m.id]} onClick={() => onPick(m)} />
           ))}
         </div>
         {!isHost && movies.length === 0 && <p className="empty">{session.hostName} hasn't added any videos yet.</p>}

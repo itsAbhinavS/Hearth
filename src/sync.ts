@@ -1,34 +1,52 @@
 // Watch-together sync.
 //
-// The host owns the clock. The shared "model" says which video is open, whether it
-// is playing, and where the playhead was at a given host time. Both players (the
-// host's own too) follow the model; nobody's <video> is the source of truth.
+// Every video someone is watching is its own little room inside the room. Anyone can
+// start a video, anyone can walk into one that's already on (and lands at the same
+// spot), and anyone inside can play, pause and seek it. Several videos can be on at
+// once, each with its own people. Voice stays room-wide.
 //
-// Every play / pause / seek from anyone goes through the host, which applies it and
-// broadcasts the new model to every guest. Each guest reports how many seconds are
-// ready ahead of its playhead; if anyone runs low, the host pauses everyone and shows
-// who we are waiting for, then resumes everyone when there is enough buffered.
+// The host's app keeps the books for all of them and owns the clock: the shared state
+// lists every video that's on, whether it plays, where the playhead was at a given host
+// time, who is in it and who was asked to join. Every player (the host's own too)
+// follows that state; nobody's <video> is the source of truth.
+//
+// Who is in which video comes from each person's status, which says what they're
+// watching (or nothing). It's sent twice a second and straight away on every change, so
+// a lost message never leaves anyone stuck: the next status puts it right. A video with
+// nobody left in it is over.
+//
+// Play / pause / seek go through the host, which applies them and sends the new state to
+// everyone. Each person reports how many seconds are ready ahead of their playhead; if
+// anyone in a video runs low, the host pauses that video for everyone in it and shows
+// who they're waiting for, then resumes once there is enough buffered. Other videos
+// carry on.
+//
+// When someone starts a new video, everyone who isn't watching anything gets
+// "Watch together?" and the video waits for them, until they open it, say "Not now" or
+// someone in it presses "Start without".
 //
 // Messages a guest receives carry `from` (the sender's device id, added by the Rust
-// side, so nobody can pretend to be someone else). The host answers a guest's ping
-// with `to` set, and the Rust side delivers that answer to that guest only.
+// side, so nobody can pretend to be someone else). The host is "". The host answers a
+// guest's ping with `to` set, and the Rust side delivers that answer to that guest only.
 //
 // Messages can be lost (a dropped connection, a reconnect). Nothing depends on any
-// single message arriving: the host re-sends the whole model every couple of
-// seconds, and the guest re-sends its status twice a second, so both sides always
-// come back in line once messages flow again.
+// single message arriving: the host re-sends the whole state every couple of seconds,
+// and every guest re-sends its status twice a second, so everyone comes back in line
+// once messages flow again.
 
 import { api, on, MovieInfo } from "./api";
 
-/** Pause both when anyone has less than this buffered (seconds). */
+/** Pause a video when anyone in it has less than this buffered (seconds). */
 export const LOW_WATER = 3;
-/** Resume both once everyone has this much buffered. */
+/** Resume it once everyone in it has this much buffered. */
 export const HIGH_WATER = 15;
 
+/** One video that's on, and the people in it. */
 export type Model = {
   movieId: string | null;
   title: string;
   duration: number;
+  /** Name of the person who started it. */
   openedBy: string;
   playing: boolean;
   position: number;
@@ -39,9 +57,15 @@ export type Model = {
   /** Device id of the person we're waiting for ("" for the host). */
   waitId: string;
   waitPct: number;
-  solo: boolean; // host chose to continue without someone
-  seq: number;
+  solo: boolean; // someone chose to carry on without a person
+  /** Device ids of the people watching it ("" is the host). */
+  members: string[];
+  /** People asked to join when it started, who haven't joined or said "Not now". */
+  invited: string[];
 };
+
+/** Everything that's on in the room. */
+export type RoomState = { videos: Model[]; seq: number };
 
 /** waitId while a guest's own connection to the host is down. */
 export const OWN_LINK = "own-link";
@@ -53,7 +77,16 @@ export type LocalStatus = {
   progress: number;
 };
 
-type Status = LocalStatus & { ts: number };
+type Watching = { id: string; title: string; duration: number };
+
+/** What each person tells the host. */
+type FullStatus = LocalStatus & {
+  /** The video they're in (their player may still be opening). */
+  watching: Watching | null;
+  /** Videos they said "Not now" to. */
+  declined: string[];
+};
+type Status = FullStatus & { ts: number };
 
 /** A guest as the host's app knows them: online now, or `away` while they reconnect. */
 export type Guest = { id: string; name: string; online: boolean; away?: boolean };
@@ -69,23 +102,23 @@ const appTransport: Transport = {
   listen: (cb) => on("sync", cb),
 };
 
+type Cmd = {
+  type: "cmd";
+  action: "play" | "pause" | "seek" | "solo";
+  movieId: string;
+  position?: number;
+  /** solo: who to start without. */
+  who?: string;
+};
 type Body =
-  | { type: "state"; model: Model }
-  | {
-      type: "cmd";
-      action: "open" | "play" | "pause" | "seek" | "stop" | "solo";
-      position?: number;
-      movie?: Pick<MovieInfo, "id" | "title" | "duration">;
-      by?: string;
-      /** solo: who to start without. */
-      who?: string;
-    }
-  | { type: "status"; status: LocalStatus }
+  | { type: "state"; state: RoomState }
+  | Cmd
+  | { type: "status"; status: FullStatus }
   | { type: "ping"; t0: number }
   | { type: "pong"; t0: number; hostNow: number };
 type Msg = Body & { from?: string; to?: string };
 
-const EMPTY: Model = {
+export const EMPTY: Model = {
   movieId: null,
   title: "",
   duration: 0,
@@ -99,19 +132,26 @@ const EMPTY: Model = {
   waitId: "",
   waitPct: 0,
   solo: false,
-  seq: 0,
+  members: [],
+  invited: [],
 };
 
+/** A status is trusted for this long; after that the person counts as silent. */
+const FRESH_MS = 3000;
+
 export class SyncController {
-  model: Model = { ...EMPTY };
+  state: RoomState = { videos: [], seq: 0 };
+  /** The video this person is in, or null. */
+  private mine: Watching | null = null;
+  private declined = new Set<string>();
   private offset = 0; // hostNow - localNow (guest only)
   private bestRtt = Infinity;
-  private local: Status = { inPlayer: false, movieId: null, ahead: 0, progress: 0, ts: 0 };
+  private local: LocalStatus & { ts: number } = { inPlayer: false, movieId: null, ahead: 0, progress: 0, ts: 0 };
   /** Each guest's last status, by device id. */
   private remote = new Map<string, Status>();
-  /** Guests the host chose to start without, until they're back in the player. */
-  private skipped = new Set<string>();
-  private listeners = new Set<(m: Model) => void>();
+  /** Per video: people someone chose to start without, until they're in the player. */
+  private skipped = new Map<string, Set<string>>();
+  private listeners = new Set<(s: RoomState) => void>();
   private timers: number[] = [];
   private unlisten: Promise<() => void> | null = null;
   private lastBroadcast = 0;
@@ -124,13 +164,31 @@ export class SyncController {
     private net: Transport = appTransport,
     /** This computer's clock (ms). Tests give each side its own, skewed clock. */
     private now: () => number = Date.now,
+    /** Guest: this person's device id as the host sees it. */
+    private myIdOf: () => string = () => "",
   ) {}
+
+  /** This person's id in `members`, `invited` and `waitId` (the host is always ""). */
+  get myId() {
+    return this.role === "host" ? "" : this.myIdOf();
+  }
+
+  /** The video this person is in, or an empty model (movieId null). */
+  get model(): Model {
+    const id = this.mine?.id;
+    return (id && this.state.videos.find((v) => v.movieId === id)) || EMPTY;
+  }
+
+  /** The video this person has open (it may not be in the shared state yet). */
+  get watching() {
+    return this.mine?.id ?? null;
+  }
 
   start() {
     this.unlisten = this.net.listen((m: Msg) => this.receive(m));
     this.timers.push(window.setInterval(() => this.tick(), 250));
     if (this.role === "guest") {
-      this.timers.push(window.setInterval(() => this.send({ type: "status", status: this.localStatus() }), 500));
+      this.timers.push(window.setInterval(() => this.sendStatus(), 500));
       const ping = () => this.send({ type: "ping", t0: this.now() });
       ping();
       this.timers.push(window.setInterval(ping, 3000));
@@ -144,7 +202,7 @@ export class SyncController {
     this.listeners.clear();
   }
 
-  subscribe(fn: (m: Model) => void) {
+  subscribe(fn: (s: RoomState) => void) {
     this.listeners.add(fn);
     return () => {
       this.listeners.delete(fn);
@@ -155,7 +213,7 @@ export class SyncController {
     return this.now() + (this.role === "host" ? 0 : this.offset);
   }
 
-  /** Where every player should be right now. */
+  /** Where every player in a video should be right now (this person's video by default). */
   target(m: Model = this.model) {
     const running = m.playing && !m.waiting;
     const t = m.position + (running ? (this.hostNow() - m.at) / 1000 : 0);
@@ -175,46 +233,62 @@ export class SyncController {
   setLinkDown(down: boolean, hostName: string) {
     if (this.role !== "guest") return;
     if (down) {
-      if (!this.model.movieId || this.model.waitId === OWN_LINK) return;
-      this.publish({
-        ...this.model,
+      const m = this.model;
+      if (!m.movieId || m.waitId === OWN_LINK) return;
+      const held: Model = {
+        ...m,
         waiting: true,
         waitReason: "reconnecting",
         waitName: hostName,
         waitId: OWN_LINK,
-        position: this.target(),
+        position: this.target(m),
         at: this.hostNow(),
-      });
+      };
+      this.publish({ ...this.state, videos: this.state.videos.map((v) => (v.movieId === m.movieId ? held : v)) });
     } else {
       // Say where we are straight away rather than at the next timer.
-      this.send({ type: "status", status: this.localStatus() });
+      this.sendStatus();
       this.send({ type: "ping", t0: this.now() });
     }
   }
 
   // ------------------------------------------------------------- actions
 
-  open(movie: MovieInfo) {
-    this.command({ type: "cmd", action: "open", movie: { id: movie.id, title: movie.title, duration: movie.duration }, by: this.me });
+  /** Start a video, or walk into it if someone is already watching it. Leaves any other. */
+  open(movie: Pick<MovieInfo, "id" | "title" | "duration">) {
+    this.mine = { id: movie.id, title: movie.title, duration: movie.duration };
+    this.declined.delete(movie.id);
+    this.statusChanged();
+  }
+  /** Close the player: out of this video. Everyone else in it carries on. */
+  leave() {
+    if (!this.mine) return;
+    this.mine = null;
+    this.statusChanged();
+  }
+  /** "Not now" to a "Watch together?" prompt. */
+  decline(movieId: string) {
+    this.declined.add(movieId);
+    this.statusChanged();
   }
   play() {
-    this.command({ type: "cmd", action: "play" });
+    this.command("play");
   }
   pause() {
-    this.command({ type: "cmd", action: "pause" });
+    this.command("pause");
   }
   seek(position: number) {
-    this.command({ type: "cmd", action: "seek", position });
+    this.command("seek", { position });
   }
-  stopMovie() {
-    this.command({ type: "cmd", action: "stop" });
-  }
-  /** Carry on without the person we're waiting for. */
+  /** Carry on without the person this video is waiting for. */
   continueSolo() {
-    this.command({ type: "cmd", action: "solo", who: this.model.waitId });
+    this.command("solo", { who: this.model.waitId });
   }
 
-  private command(msg: Extract<Body, { type: "cmd" }>) {
+  private command(action: Cmd["action"], extra: Partial<Cmd> = {}) {
+    const movieId = this.mine?.id;
+    if (!movieId) return;
+    const msg: Cmd = { type: "cmd", action, movieId, ...extra };
     if (this.role === "host") this.apply(msg);
     else this.send(msg);
   }
@@ -225,21 +299,43 @@ export class SyncController {
     this.net.send(msg).catch(() => {});
   }
 
-  private localStatus(): LocalStatus {
+  private fullStatus(): FullStatus {
     const { inPlayer, movieId, ahead, progress } = this.local;
-    return { inPlayer, movieId, ahead, progress };
+    return { inPlayer, movieId, ahead, progress, watching: this.mine, declined: [...this.declined] };
+  }
+
+  private sendStatus() {
+    this.send({ type: "status", status: this.fullStatus() });
+  }
+
+  /** What I'm watching (or declining) changed: tell the host now, not at the next timer. */
+  private statusChanged() {
+    if (this.role === "host") this.reconcile("", { ...this.fullStatus(), ts: this.now() });
+    else this.sendStatus();
+    // Let this side's screens follow at once (the host's state comes after).
+    this.listeners.forEach((fn) => fn(this.state));
   }
 
   private receive(msg: Msg) {
     switch (msg.type) {
       case "state":
-        if (this.role === "guest" && msg.model.seq >= this.model.seq) this.publish(msg.model);
+        if (this.role === "guest" && msg.state.seq >= this.state.seq) {
+          // Forget "Not now" for videos that are over, so a fresh start asks again.
+          for (const id of [...this.declined]) if (!msg.state.videos.some((v) => v.movieId === id)) this.declined.delete(id);
+          this.publish(msg.state);
+        }
         break;
       case "cmd":
         if (this.role === "host") this.apply(msg);
         break;
       case "status":
-        if (this.role === "host" && msg.from) this.remote.set(msg.from, { ...msg.status, ts: this.now() });
+        if (this.role === "host" && msg.from) {
+          const st: Status = { ...msg.status, declined: msg.status.declined ?? [], ts: this.now() };
+          this.remote.set(msg.from, st);
+          // A QUIC stream keeps order, so this status is newer than anything this guest
+          // sent before it: what it says they're watching is true right now.
+          this.reconcile(msg.from, st);
+        }
         break;
       case "ping":
         if (this.role === "host") this.send({ type: "pong", t0: msg.t0, hostNow: this.now(), to: msg.from });
@@ -257,88 +353,173 @@ export class SyncController {
     }
   }
 
-  private publish(m: Model) {
-    this.model = m;
-    this.listeners.forEach((fn) => fn(m));
+  private publish(s: RoomState) {
+    this.state = s;
+    this.listeners.forEach((fn) => fn(s));
   }
 
-  /** Host: change the model and tell the guest. */
-  private update(patch: Partial<Model>) {
-    const m = { ...this.model, ...patch, seq: this.model.seq + 1 };
-    this.publish(m);
+  /** Host: replace the videos and tell everyone. */
+  private commit(videos: Model[]) {
+    const s = { videos, seq: this.state.seq + 1 };
+    this.publish(s);
     this.lastBroadcast = this.now();
-    this.send({ type: "state", model: m });
+    this.send({ type: "state", state: s });
   }
 
-  private apply(msg: Extract<Body, { type: "cmd" }>) {
+  private nameOf(id: string) {
+    if (id === "") return this.me;
+    return this.guests().find((g) => g.id === id)?.name ?? "Someone";
+  }
+
+  private declinedBy(id: string) {
+    return id === "" ? [...this.declined] : (this.remote.get(id)?.declined ?? []);
+  }
+
+  /** Host: the people watching nothing right now (they get "Watch together?"). */
+  private idle(except: string) {
+    const out: string[] = [];
+    if (except !== "" && !this.mine) out.push("");
+    for (const g of this.guests()) {
+      if (!g.online || g.id === except) continue;
+      if (!this.remote.get(g.id)?.watching) out.push(g.id);
+    }
+    return out;
+  }
+
+  /** Host: bring the videos in line with what one person says they're watching. */
+  private reconcile(id: string, st: Status) {
+    const w = st.watching;
+    let changed = false;
+    const videos = this.state.videos.map((v) => {
+      let out = v;
+      const member = v.members.includes(id);
+      const invited = v.invited.includes(id);
+      if (member && v.movieId !== w?.id) {
+        out = { ...out, members: out.members.filter((x) => x !== id) };
+      }
+      if (invited && ((w && w.id !== v.movieId) || st.declined.includes(v.movieId!))) {
+        out = { ...out, invited: out.invited.filter((x) => x !== id) };
+      }
+      if (w && v.movieId === w.id && !member) {
+        out = { ...out, members: [...out.members, id], invited: out.invited.filter((x) => x !== id) };
+      }
+      if (out !== v) changed = true;
+      return out;
+    });
+    if (w && !videos.some((v) => v.movieId === w.id)) {
+      // A new video: it starts playing and asks everyone who's free to join.
+      videos.push({
+        ...EMPTY,
+        movieId: w.id,
+        title: w.title,
+        duration: w.duration,
+        openedBy: this.nameOf(id),
+        playing: true,
+        position: 0,
+        at: this.now(),
+        members: [id],
+        invited: this.idle(id).filter((x) => !this.declinedBy(x).includes(w.id)),
+      });
+      this.skipped.delete(w.id);
+      changed = true;
+    }
+    if (changed) this.commit(this.prune(videos));
+  }
+
+  /** Drop videos nobody is watching any more. */
+  private prune(videos: Model[]) {
+    const kept = videos.filter((v) => v.members.length > 0);
+    for (const id of [...this.skipped.keys()]) if (!kept.some((v) => v.movieId === id)) this.skipped.delete(id);
+    return kept;
+  }
+
+  private apply(msg: Cmd) {
     const now = this.now();
-    const pos = this.target();
+    const i = this.state.videos.findIndex((v) => v.movieId === msg.movieId);
+    if (i < 0) return;
+    const v = this.state.videos[i];
+    const pos = this.target(v);
+    let patch: Partial<Model>;
     switch (msg.action) {
-      case "open":
-        if (!msg.movie) return;
-        if (msg.movie.id === this.model.movieId) return;
-        this.update({
-          ...EMPTY,
-          seq: this.model.seq,
-          movieId: msg.movie.id,
-          title: msg.movie.title,
-          duration: msg.movie.duration,
-          openedBy: msg.by ?? "",
-          playing: true,
-          position: 0,
-          at: now,
-        });
-        break;
       case "play":
-        this.update({ playing: true, position: pos, at: now });
+        patch = { playing: true, position: pos, at: now };
         break;
       case "pause":
-        this.update({ playing: false, position: pos, at: now, waiting: false, waitReason: null });
+        patch = { playing: false, position: pos, at: now, waiting: false, waitReason: null };
         break;
       case "seek":
-        this.update({ position: Math.max(0, msg.position ?? pos), at: now });
+        patch = { position: Math.max(0, msg.position ?? pos), at: now };
         break;
-      case "solo":
-        if (msg.who === undefined || msg.who === "") return; // never without the host
-        this.skipped.add(msg.who);
-        this.update({ solo: true });
+      case "solo": {
+        if (msg.who === undefined || msg.who === OWN_LINK || !v.waiting) return;
+        const set = this.skipped.get(msg.movieId) ?? new Set<string>();
+        set.add(msg.who);
+        this.skipped.set(msg.movieId, set);
+        patch = { solo: true };
         break;
-      case "stop":
-        this.skipped.clear();
-        this.update({ ...EMPTY, seq: this.model.seq });
-        break;
+      }
     }
+    this.commit(this.state.videos.map((x, k) => (k === i ? { ...x, ...patch } : x)));
   }
 
   private tick() {
     if (this.role !== "host") return;
-    const m = this.model;
-    if (!m.movieId) {
-      // Nothing on, but keep re-sending: a lost "stop" must still reach the guest.
-      if (this.now() - this.lastBroadcast > 2000) this.update({});
-      return;
-    }
-
-    const pos = this.target();
-    const remaining = m.duration ? m.duration - pos : Infinity;
     const now = this.now();
     const guests = this.guests();
-    const people: { id: string; name: string; st: Status | null; away?: boolean }[] = [{ id: "", name: this.me, st: this.local }];
+    const inRoom = (id: string) => id === "" || guests.some((g) => g.id === id);
     // Forget people who left the room.
-    for (const id of [...this.skipped]) if (!guests.some((g) => g.id === id)) this.skipped.delete(id);
-    for (const id of [...this.remote.keys()]) if (!guests.some((g) => g.id === id)) this.remote.delete(id);
-    for (const g of guests) {
+    for (const id of [...this.remote.keys()]) if (!inRoom(id)) this.remote.delete(id);
+    for (const set of this.skipped.values()) for (const id of [...set]) if (!inRoom(id)) set.delete(id);
+
+    let changed = false;
+    const videos = this.state.videos.map((v) => {
+      let m = v;
+      if (!v.members.every(inRoom) || !v.invited.every(inRoom)) {
+        m = { ...v, members: v.members.filter(inRoom), invited: v.invited.filter(inRoom) };
+        changed = true;
+      }
+      const patch = this.watch(m, guests, now);
+      if (patch) {
+        m = { ...m, ...patch };
+        changed = true;
+      }
+      return m;
+    });
+    if (changed) this.commit(this.prune(videos));
+    // Re-send the state every couple of seconds whatever else is going on: someone who
+    // missed a change (a dropout, a lost message) would otherwise never hear of it,
+    // and a video waiting for them would wait forever.
+    else if (now - this.lastBroadcast > 2000) this.commit(this.state.videos);
+  }
+
+  /** Host: should this video wait for someone (or stop waiting)? */
+  private watch(m: Model, guests: Guest[], now: number): Partial<Model> | null {
+    const id = m.movieId!;
+    const pos = this.target(m);
+    const remaining = m.duration ? m.duration - pos : Infinity;
+    const skipped = this.skipped.get(id) ?? new Set<string>();
+
+    type Person = { id: string; name: string; st: FullStatus | null; away?: boolean; member: boolean };
+    const people: Person[] = [];
+    for (const pid of [...m.members, ...m.invited]) {
+      const member = m.members.includes(pid);
+      if (pid === "") {
+        people.push({ id: "", name: this.me, st: this.fullStatus(), member });
+        continue;
+      }
+      const g = guests.find((x) => x.id === pid);
+      if (!g) continue;
       // Someone whose connection dropped is still "in the room": wait for them (unless
-      // the host chose to carry on), they'll be back in a few seconds.
+      // someone chose to carry on), they'll be back in a few seconds.
       const away = !g.online && !!g.away;
       if (!g.online && !away) continue;
-      const r = this.remote.get(g.id);
-      const st = !away && r && now - r.ts < 3000 ? r : null;
-      const present = !!st && st.inPlayer && st.movieId === m.movieId;
-      if (present) this.skipped.delete(g.id); // they came back
-      if (!this.skipped.has(g.id)) people.push({ id: g.id, name: g.name, st, away });
+      const r = this.remote.get(pid);
+      const st = !away && r && now - r.ts < FRESH_MS ? r : null;
+      people.push({ id: pid, name: g.name, st, away, member });
     }
-    const solo = this.skipped.size > 0;
+    const present = (p: Person) => !!p.st && p.st.inPlayer && p.st.movieId === id;
+    for (const p of people) if (p.member && present(p)) skipped.delete(p.id); // they're back
+    const solo = skipped.size > 0;
 
     type Lack = { id: string; name: string; reason: "loading" | "absent" | "reconnecting"; pct: number };
     let lacking: Lack | null = null;
@@ -348,11 +529,11 @@ export class SyncController {
       // who hasn't opened the video.
       const rank = { reconnecting: 0, loading: 1, absent: 2 };
       for (const p of people) {
-        const st = p.st;
+        if (skipped.has(p.id)) continue;
         let l: Lack | null = null;
         if (p.away) l = { id: p.id, name: p.name, reason: "reconnecting", pct: 0 };
-        else if (!st || !st.inPlayer || st.movieId !== m.movieId) l = { id: p.id, name: p.name, reason: "absent", pct: 0 };
-        else if (st.ahead < need) l = { id: p.id, name: p.name, reason: "loading", pct: st.progress };
+        else if (!present(p)) l = { id: p.id, name: p.name, reason: "absent", pct: 0 };
+        else if (p.st!.ahead < need) l = { id: p.id, name: p.name, reason: "loading", pct: p.st!.progress };
         if (!l) continue;
         // Keep showing the same person while they're still the reason, so the message
         // doesn't flick between two people.
@@ -362,19 +543,16 @@ export class SyncController {
     }
 
     if (lacking && !m.waiting) {
-      this.update({ waiting: true, waitReason: lacking.reason, waitName: lacking.name, waitId: lacking.id, waitPct: lacking.pct, position: pos, at: now, solo });
+      return { waiting: true, waitReason: lacking.reason, waitName: lacking.name, waitId: lacking.id, waitPct: lacking.pct, position: pos, at: now, solo };
     } else if (lacking && m.waiting) {
       if (lacking.id !== m.waitId || lacking.name !== m.waitName || lacking.reason !== m.waitReason || Math.abs(lacking.pct - m.waitPct) >= 0.01 || solo !== m.solo) {
-        this.update({ waitReason: lacking.reason, waitName: lacking.name, waitId: lacking.id, waitPct: lacking.pct, solo });
+        return { waitReason: lacking.reason, waitName: lacking.name, waitId: lacking.id, waitPct: lacking.pct, solo };
       }
     } else if (!lacking && m.waiting) {
-      this.update({ waiting: false, waitReason: null, waitName: "", waitId: "", at: now, solo });
+      return { waiting: false, waitReason: null, waitName: "", waitId: "", at: now, solo };
     } else if (solo !== m.solo) {
-      this.update({ solo });
+      return { solo };
     }
-    // Re-send the state every couple of seconds whatever else is going on: someone who
-    // missed a change (a dropout, a lost message) would otherwise never hear of it,
-    // and a room waiting for them would wait forever.
-    if (this.now() - this.lastBroadcast > 2000) this.update({});
+    return null;
   }
 }

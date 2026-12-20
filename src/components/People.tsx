@@ -12,6 +12,7 @@ export default function People({
   voice,
   max,
   onMe,
+  elsewhere,
 }: {
   members: Member[];
   you: string;
@@ -19,6 +20,8 @@ export default function People({
   max?: number;
   /** Clicking your own avatar opens your profile. */
   onMe?: () => void;
+  /** In the player: people who aren't in this video, and where they are ("watching Ember"). */
+  elsewhere?: Record<string, string>;
 }) {
   const [s, setS] = useState<VoiceState | null>(voice?.state ?? null);
   const [open, setOpen] = useState<string | null>(null);
@@ -41,11 +44,12 @@ export default function People({
         const micOn = me ? !!s?.micOn : !!v?.micOn;
         const talking = me ? !!s?.micOn && s.myLevel > 0.02 : (v?.level ?? 0) > 0.01;
         const status = m.reconnecting ? "reconnecting…" : m.online ? (micOn ? "mic on" : "mic off") : "offline";
-        const label = `${m.name}${me ? " (you, click to change)" : ""}${m.host ? " · host" : ""} · ${status}`;
+        const where = elsewhere?.[m.id];
+        const label = `${m.name}${me ? " (you, click to change)" : ""}${m.host ? " · host" : ""} · ${status}${where ? ` · ${where}` : ""}`;
         return (
           <span key={m.id} className="people-item">
             <button
-              className={`avatar slot-${m.slot} ${avatarUri(m.avatar) ? "pic" : ""} ${talking ? "talking" : ""} ${m.reconnecting ? "away" : ""}`}
+              className={`avatar slot-${m.slot} ${avatarUri(m.avatar) ? "pic" : ""} ${talking ? "talking" : ""} ${m.reconnecting ? "away" : ""} ${where ? "elsewhere" : ""}`}
               title={label}
               aria-label={label}
               onClick={() => (me ? onMe?.() : voice && setOpen(open === m.id ? null : m.id))}

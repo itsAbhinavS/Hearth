@@ -61,7 +61,8 @@ pub const PRESENCE_ALPN: &[u8] = b"hearth/presence/1";
 /// 2: invites with a room secret instead of 6-digit codes, reconnecting guests.
 /// 3: rooms with several guests (member lists, relayed voice with a speaker byte).
 /// 4: avatars, and renaming while in a room.
-const PROTOCOL_VERSION: u32 = 4;
+/// 5: every video its own sub-room (the sync state lists every video that's on).
+const PROTOCOL_VERSION: u32 = 5;
 /// Most people in one room, the host included. Everyone downloads from the host,
 /// so its upload is the limit: 4 guests streaming a ~5 Mbps video need ~20 Mbps up,
 /// which home fibre handles. More than that starts to stall on ordinary connections.

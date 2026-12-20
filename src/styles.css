@@ -599,6 +599,61 @@ p {
   opacity: 1;
   transform: translate(-50%, -50%) scale(1);
 }
+/* People watching this video right now: their faces and a red "Watching" pill. */
+.card .card-live {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 9px 3px 3px;
+  border-radius: 999px;
+  background: rgba(20, 20, 20, 0.82);
+  backdrop-filter: blur(6px);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.card .card-live::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--red);
+  box-shadow: 0 0 0 0 rgba(229, 9, 20, 0.6);
+  animation: live-pulse 1.6s ease-out infinite;
+  order: -1;
+  margin-left: 4px;
+}
+.card .card-live-faces {
+  display: inline-flex;
+}
+.card .card-live .avatar {
+  width: 20px;
+  height: 20px;
+  font-size: 10px;
+  border-radius: 50%;
+  color: #fff;
+  box-shadow: 0 0 0 2px rgba(20, 20, 20, 0.9);
+}
+.card .card-live .avatar + .avatar {
+  margin-left: -5px;
+}
+@keyframes live-pulse {
+  70% {
+    box-shadow: 0 0 0 6px rgba(229, 9, 20, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(229, 9, 20, 0);
+  }
+}
+/* In the player: people in the room who are in another video (or none). */
+.people .avatar.elsewhere {
+  opacity: 0.45;
+  filter: grayscale(0.6);
+}
 .card .bar {
   position: absolute;
   left: 0;
