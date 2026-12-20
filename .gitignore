@@ -29,3 +29,7 @@ Thumbs.db
 
 # graphify code graph (local, rebuilt by git hooks)
 graphify-out/
+
+# Signed release files (node scripts/release.mjs sign)
+release/
+*.pem

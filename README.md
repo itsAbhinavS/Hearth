@@ -107,7 +107,9 @@ Hearth/
     src/net.rs      iroh endpoint, host/join, reconnects, chunk protocol
     src/invite.rs   room invites (host's endpoint ID + room secret)
     src/stream.rs   local HTTP range server used by the player
+    src/update.rs   forced updates from GitHub Releases
     src/profile.rs  the user's name
+  scripts/release.mjs  signs a release for the updater
 ```
 
 App data (library, manifests, name) lives in `%APPDATA%/Hearth`. Set `HEARTH_DATA_DIR` to use another folder (handy for running two copies on one PC while testing).
@@ -131,6 +133,23 @@ npm run tauri build
 ```
 
 Output: `src-tauri/target/release/bundle/nsis/Hearth_<version>_x64-setup.exe`
+
+### Updates (required for everyone)
+
+Every installed Hearth checks for a newer version when it opens and every hour after that. Offline, it opens as usual and checks again every 30 s, so it asks as soon as the internet is back.
+
+When a newer version is out, Hearth shows only the update screen: **Update now**, then a progress bar with size, speed and time left, plus **Pause / Resume** and **Cancel**. Cancelling throws the download away, but the screen stays: Hearth doesn't open again until the new version is installed. A dropped connection pauses the download and it carries on by itself from where it stopped. When it's done, the installer runs with a small progress window and starts Hearth again. Someone already in a room finishes the session first; the update screen takes over when they leave.
+
+Where it looks: `https://github.com/itsAbhinavS/Hearth/releases/latest/download/latest.json`. That file names the version, installer URL, size and SHA-256, signed with an ed25519 key. The public half is compiled into the app (`PUBLIC_KEY` in `update.rs`), so a release that isn't signed with the private key, or a file that doesn't match the hash, is never run, and an older version is never offered.
+
+To publish a release:
+
+1. Bump the version in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `package.json` (the updater compares versions, so it has to go up).
+2. `npm run tauri build`
+3. `node scripts/release.mjs sign "What changed, in a line or two"` writes `release/latest.json` and a copy of the installer.
+4. On GitHub, **Releases → Draft a new release**, tag `v<version>` on `main`, attach both files from `release/`, publish. Every copy that opens after that has to update.
+
+The private key is in `~/.hearth/update-signing-key.pem` (made once with `node scripts/release.mjs keygen`). Keep a backup: without it no installed copy will take another update. It's never committed (`*.pem` and `release/` are ignored).
 
 ## Development
 
@@ -169,6 +188,7 @@ HEARTH_TEST_VIDEOS="C:/videos/sample.mkv" cargo test -- --nocapture
 - `tests/import.rs`: import, video ID, same file gives the same ID, library survives a restart.
 - `tests/scenarios.rs`: joining, refusing and reconnecting between several app cores at once (see Status).
 - `tests/resume_download.rs`: a download cut off twice still finishes and matches the host's hash.
+- `tests/update.rs`: the updater against a local server: no release yet, same or older versions, forged or altered manifests, offline then back online, pause and resume with HTTP ranges, cancel, a dropped connection that resumes by itself, a damaged download that is thrown away and never run, a server that ignores ranges, and a half-finished download from last time.
 - `tests/session.rs`: real end-to-end run over the internet: joining with an invite, iroh connection, join approval, library exchange, voice datagrams both ways, remembered-guest presence and rejoin without an invite (and no answer for strangers), seeking into an undownloaded part, full download, byte-identical copy, "host ended the session".
 
 ## Branches
@@ -194,8 +214,10 @@ Working:
 - Remembered friends and family: every install keeps one permanent device key, so its iroh ID never changes. A remembered person joins straight from the Home screen with no invite or prompt. Live presence (online / hosting) over a separate small protocol that only answers trusted devices, checked every 15 s and pushed instantly when someone opens a room
 - Voice chat: mic button in the room and the player (off until pressed, Windows / WebView asks for mic permission the first time), live level ring, speaking glow and a volume slider per person (click their avatar), the host forwards each voice to the others, ~60 ms jitter buffer that drops old audio so the delay never grows
 
+- Required updates: checks GitHub Releases at launch and hourly (every 30 s while offline), blocking update screen with progress, pause / resume / cancel, signed and hash-checked before the installer runs
+
 Not done yet:
 
 1. Posters for videos the guest hasn't downloaded yet
 2. Subtitles
-3. Publish the installer on GitHub Releases + auto update
+3. Publish the first signed release on GitHub (`node scripts/release.mjs sign`)

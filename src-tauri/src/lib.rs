@@ -5,6 +5,7 @@ pub mod net;
 pub mod partners;
 pub mod profile;
 pub mod stream;
+pub mod update;
 
 use std::{path::PathBuf, sync::Arc};
 
@@ -23,6 +24,7 @@ pub struct AppState {
     pub net: Arc<Net>,
     pub stream_port: u16,
     pub emit: Emit,
+    pub updater: Arc<update::Updater>,
 }
 
 type State<'a> = tauri::State<'a, Arc<AppState>>;
@@ -168,6 +170,80 @@ async fn voice_send(state: State<'_>, frame: Vec<u8>) -> CmdResult<()> {
 }
 
 #[tauri::command]
+fn update_status(state: State) -> update::Status {
+    state.updater.status()
+}
+
+#[tauri::command]
+fn update_check(state: State) {
+    state.updater.wake();
+}
+
+// async: runs on Tauri's tokio runtime, which the download task needs.
+#[tauri::command]
+async fn update_download(state: State<'_>) -> CmdResult<()> {
+    state.updater.download();
+    Ok(())
+}
+
+#[tauri::command]
+fn update_pause(state: State) {
+    state.updater.pause();
+}
+
+#[tauri::command]
+fn update_cancel(state: State) {
+    state.updater.cancel();
+}
+
+/// The update checker. Debug builds only check when HEARTH_UPDATE_URL points at a
+/// test server (HEARTH_UPDATE_KEY = its public key), so dev runs never get blocked.
+fn start_updater(app: &tauri::App, dir: &std::path::Path, emit: Emit) -> anyhow::Result<Arc<update::Updater>> {
+    let handle = app.handle().clone();
+    let install: update::Install = Arc::new(move |exe: &std::path::Path| {
+        #[cfg(debug_assertions)]
+        if std::env::var_os("HEARTH_UPDATE_DRY_RUN").is_some() {
+            tracing::info!("dry run: would install {}", exe.display());
+            return Ok(());
+        }
+        // Passive: a progress window only, and Hearth starts again when it's done.
+        std::process::Command::new(exe).args(["/P", "/R"]).spawn()?;
+        let handle = handle.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(700)).await;
+            handle.exit(0);
+        });
+        Ok(())
+    });
+    let current = app.package_info().version.clone();
+    #[allow(unused_mut)]
+    let mut cfg = update::Config::new(current, dir.join("updates"), install);
+    #[cfg(debug_assertions)]
+    let enabled = match std::env::var("HEARTH_UPDATE_URL") {
+        Ok(url) => {
+            cfg.manifest_url = url;
+            if let Ok(key) = std::env::var("HEARTH_UPDATE_KEY") {
+                cfg.public_key = update::parse_key(&key)?;
+            }
+            if let Some(secs) = std::env::var("HEARTH_UPDATE_RETRY_SECS").ok().and_then(|s| s.parse().ok()) {
+                cfg.retry_offline = std::time::Duration::from_secs(secs);
+            }
+            true
+        }
+        Err(_) => false,
+    };
+    #[cfg(not(debug_assertions))]
+    let enabled = true;
+    let updater = update::Updater::new(cfg, emit)?;
+    if enabled {
+        tauri::async_runtime::spawn(updater.clone().run());
+    } else {
+        tauri::async_runtime::block_on(updater.check_disabled());
+    }
+    Ok(updater)
+}
+
+#[tauri::command]
 async fn send_sync(state: State<'_>, data: Value) -> CmdResult<()> {
     state.net.send_sync(data).await.map_err(err)
 }
@@ -197,12 +273,14 @@ pub fn run() {
             })?;
             let profile = ProfileStore::open(&dir);
             net.set_name(profile.display_name());
+            let updater = start_updater(app, &dir, emit.clone())?;
             app.manage(Arc::new(AppState {
                 profile,
                 library,
                 net,
                 stream_port,
                 emit,
+                updater,
             }));
             Ok(())
         })
@@ -233,7 +311,12 @@ pub fn run() {
             download_start,
             buffer_status,
             send_sync,
-            voice_send
+            voice_send,
+            update_status,
+            update_check,
+            update_download,
+            update_pause,
+            update_cancel
         ])
         .run(tauri::generate_context!())
         .expect("error while running Hearth");

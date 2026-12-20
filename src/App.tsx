@@ -10,6 +10,7 @@ import Player from "./screens/Player";
 import { Model, SyncController } from "./sync";
 import { VoiceController } from "./voice";
 import { Play, SignIn } from "./icons";
+import UpdateScreen, { updateRequired, useUpdate } from "./components/UpdateScreen";
 
 /** How often the Home screen checks on remembered people. */
 const PARTNER_CHECK_MS = 15000;
@@ -36,6 +37,14 @@ export default function App() {
   const [partners, setPartners] = useState<PartnerView[]>([]);
   const [partnerJoin, setPartnerJoin] = useState<PartnerView | null>(null);
   const [roomOpened, setRoomOpened] = useState<PartnerView | null>(null);
+  const update = useUpdate();
+  // At launch, wait up to 3 s for the update check so nobody starts something
+  // only to have it cut off by the update screen a moment later.
+  const [checkWaited, setCheckWaited] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setCheckWaited(true), 3000);
+    return () => clearTimeout(t);
+  }, []);
   const wasJoinable = useRef<Record<string, boolean>>({});
   const sessionRef = useRef<Session | null>(null);
   sessionRef.current = session;
@@ -319,7 +328,17 @@ export default function App() {
         ({ id: model.movieId, title: model.title, duration: model.duration, size: 0, status: "missing", progress: 0, hasThumb: false } as MovieInfo)
       : null;
 
-  if (screen === "loading")
+  const mustUpdate = updateRequired(update);
+  // A required update blocks everything, except a room that's already going: that
+  // finishes first, and the update screen takes over once they leave.
+  if (mustUpdate && update && !session)
+    return (
+      <>
+        <UpdateScreen status={update} />
+        <WindowControls />
+      </>
+    );
+  if (screen === "loading" || (!checkWaited && (!update || update.phase === "checking")))
     return (
       <>
         <div className="splash" data-tauri-drag-region />
@@ -444,6 +463,11 @@ export default function App() {
         </Toast>
       )}
       {notice && !invite && <Toast>{notice}</Toast>}
+      {mustUpdate && session && (
+        <div className="update-banner">
+          Hearth {update?.version} is out and has to be installed. It'll start when you leave the room.
+        </div>
+      )}
       <WindowControls />
     </>
   );

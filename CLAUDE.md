@@ -12,6 +12,7 @@ Desktop app for friends and family in different places to watch videos (movies, 
 - Downloads use Hearth's own chunk protocol (`src-tauri/src/net.rs`), fetching the chunks at the playhead first. Playback goes through a local axum range server (`src-tauri/src/stream.rs`).
 - Sync: the host holds the playback state (`src/sync.ts`).
 - Voice: the mic is captured in the WebView with echo cancellation, noise suppression and auto gain. It's encoded to Opus with WebCodecs and sent as QUIC datagrams (`src/voice.ts`).
+- Updates: `src-tauri/src/update.rs` checks `latest.json` on the newest GitHub release and blocks the app until a newer signed version is installed. Debug builds skip the check unless `HEARTH_UPDATE_URL` (and `HEARTH_UPDATE_KEY`, `HEARTH_UPDATE_RETRY_SECS`, `HEARTH_UPDATE_DRY_RUN`) point at a test server. Keep `tests/update.rs` passing.
 - Font: Inter, bundled through `@fontsource-variable/inter`. The app loads nothing from a CDN.
 
 ## Icons: Phosphor only, Fill weight only
@@ -50,6 +51,8 @@ cd src-tauri && cargo test --test session  # real P2P run over the internet
 cd src-tauri && cargo test --test scenarios -- --test-threads 6   # joins, refusals, reconnects (~75 s)
 cd src-tauri && cargo test --test resume_download                 # needs HEARTH_TEST_VIDEOS
 npm run tauri build                    # installer in src-tauri/target/release/bundle/nsis/
+cd src-tauri && cargo test --test update                          # the forced updater (~5 s)
+node scripts/release.mjs sign "notes"  # sign a release: release/latest.json + installer to upload
 ```
 
 - `HEARTH_DATA_DIR`: data folder (default `%APPDATA%/Hearth`). Use two different folders to run two copies on one PC.
@@ -58,6 +61,7 @@ npm run tauri build                    # installer in src-tauri/target/release/b
 ## Rules
 
 - Keep files LF (`.gitattributes` sets this). `core.autocrlf` is on for this machine.
+- Releases: the version lives in `tauri.conf.json`, `Cargo.toml` and `package.json`; bump all three. Sign with `scripts/release.mjs` (key in `~/.hearth/update-signing-key.pem`, never in the repo) and upload `release/latest.json` plus the installer to a GitHub release tagged `v<version>`. Publishing a release forces every user to update, so only do it when the owner asks.
 - ffmpeg isn't bundled. The app finds it next to the exe, on PATH, or in a winget install, and offers a one-click winget install. Only the host needs it.
 - Git: use git-flow branches. `main` is for stable versions, `develop` is the working branch, and each piece of work goes on a `feature/*` branch that's fast-forward merged into develop. Write commit messages in the owner's plain style, with no AI co-author lines. Push at most 8 commits a day; any extra stay local.
 

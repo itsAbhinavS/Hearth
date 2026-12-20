@@ -28,5 +28,6 @@ export {
   SpeakerLow,
   SpeakerX,
   Trash,
+  X,
   XCircle,
 } from "@phosphor-icons/react";
