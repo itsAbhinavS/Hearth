@@ -347,28 +347,6 @@ p {
 .dot.on {
   background: var(--green);
 }
-.code-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  background: rgba(229, 9, 20, 0.15);
-  border: 1px solid rgba(229, 9, 20, 0.6);
-  padding: 6px 12px;
-  border-radius: 4px;
-  font-size: 13px;
-  color: var(--muted);
-}
-button.code-chip {
-  font: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  color: #fff;
-  cursor: pointer;
-  transition: background-color 0.15s;
-}
-button.code-chip:hover {
-  background: rgba(229, 9, 20, 0.3);
-}
 /* The host's invite, shown in the room until someone joins. */
 .invite-box {
   display: flex;
@@ -1350,9 +1328,6 @@ svg {
 @media (max-width: 1180px) {
   .person .role {
     display: none;
-  }
-  .code-chip {
-    gap: 6px;
   }
 }
 

@@ -83,11 +83,6 @@ export default function Room({ me, session, voice, partnerNames, base, movies, o
       <header className={`topbar ${scrolled ? "solid" : ""}`} data-tauri-drag-region>
         <div className="topbar-left" data-tauri-drag-region>
           <Logo />
-          {isHost && session.invite && !full && (
-            <button className="code-chip" onClick={copy} title="Copy the invite to send it">
-              {copied ? <Check /> : <Copy />} {copied ? "Invite copied" : "Copy invite"}
-            </button>
-          )}
         </div>
         <div className="topbar-right" data-tauri-drag-region>
           {session.reconnecting && <span className="muted reconnecting">Reconnecting…</span>}
