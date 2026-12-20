@@ -273,8 +273,17 @@ export default function Player({ movie, base, ctrl, voice, members, you, hostNam
         <div className="title" data-tauri-drag-region>
           {movie.title}
         </div>
-        {members.length > 1 && <People members={members} you={you} voice={voice} />}
-        {voice && members.some((m) => m.id !== you && m.online) && <VoiceButton voice={voice} />}
+        {members.length > 1 && (
+          <div className="player-people">
+            <People members={members} you={you} voice={voice} />
+            {voice && members.some((m) => m.id !== you && m.online) && (
+              <>
+                <span className="panel-divider" />
+                <VoiceButton voice={voice} />
+              </>
+            )}
+          </div>
+        )}
       </div>
 
       <div className="player-bottom">

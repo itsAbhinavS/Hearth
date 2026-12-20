@@ -840,7 +840,60 @@ button.code-chip:hover {
   display: flex;
   align-items: center;
   gap: 14px;
-  background: linear-gradient(180deg, rgba(0, 0, 0, 0.8), transparent);
+  isolation: isolate;
+}
+/* A tall, eased fade from the top, so the title, people and window buttons read on
+   any picture. Taller than the bar itself and ignores the mouse. */
+.player-top::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 170px;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(
+    180deg,
+    rgba(0, 0, 0, 0.82) 0%,
+    rgba(0, 0, 0, 0.72) 16%,
+    rgba(0, 0, 0, 0.56) 32%,
+    rgba(0, 0, 0, 0.38) 48%,
+    rgba(0, 0, 0, 0.22) 64%,
+    rgba(0, 0, 0, 0.1) 80%,
+    rgba(0, 0, 0, 0.03) 92%,
+    transparent 100%
+  );
+}
+/* Everyone in the room and the mic, on one dark frosted panel. */
+.player-people {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 7px 7px 13px;
+  border-radius: 999px;
+  background: rgba(18, 18, 18, 0.6);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(14px) saturate(1.2);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35);
+}
+.player-people .avatar {
+  width: 28px;
+  height: 28px;
+  font-size: 13px;
+}
+.player-people .dot,
+.player-people .mic-off {
+  border-color: #1b1b1b;
+}
+.player-people .mic-btn {
+  width: 34px;
+  height: 34px;
+}
+.panel-divider {
+  width: 1px;
+  height: 22px;
+  background: rgba(255, 255, 255, 0.16);
 }
 .player-top .title {
   font-size: 20px;
