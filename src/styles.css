@@ -511,7 +511,8 @@ button.code-chip:hover {
   min-height: 220px;
   display: flex;
   flex-direction: column;
-  margin: 40px var(--gutter) 28px;
+  /* Same gap on the left, right and bottom. */
+  margin: 40px var(--gutter) var(--gutter);
   border-radius: 14px;
   background: rgba(16, 16, 16, 0.5);
   backdrop-filter: blur(28px) saturate(140%);
