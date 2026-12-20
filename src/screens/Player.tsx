@@ -9,8 +9,8 @@ import {
   ArrowClockwise,
   ArrowCounterClockwise,
   ArrowLeft,
-  CornersIn,
-  CornersOut,
+  ArrowsInSimple,
+  ArrowsOutSimple,
   Pause,
   Play,
   SpeakerHigh,
@@ -338,8 +338,8 @@ export default function Player({ movie, base, ctrl, voice, roomState, members, y
           </span>
           <span className="spacer" />
           {progress < 1 && <span className="time">Downloaded {Math.floor(progress * 100)}%</span>}
-          <button className="icon-btn" onClick={toggleFullscreen} title="Fullscreen (F)">
-            {fullscreen ? <CornersIn /> : <CornersOut />}
+          <button className="icon-btn fullscreen-btn" onClick={toggleFullscreen} title={fullscreen ? "Exit full screen (F)" : "Full screen (F)"}>
+            {fullscreen ? <ArrowsInSimple /> : <ArrowsOutSimple />}
           </button>
         </div>
       </div>
