@@ -35,6 +35,7 @@ type Props = {
   /** Who is watching each video that's on, by video id. */
   watchers: Record<string, Member[]>;
   onPick: (m: MovieInfo) => void;
+  onDelete: (m: MovieInfo) => void;
   onImported: () => void;
   onLeave: () => void;
   onProfile: () => void;
@@ -45,7 +46,7 @@ export function listNames(names: string[]) {
   return names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
 
-export default function Room({ me, session, voice, partnerNames, base, movies, watchers, onPick, onImported, onLeave, onProfile }: Props) {
+export default function Room({ me, session, voice, partnerNames, base, movies, watchers, onPick, onDelete, onImported, onLeave, onProfile }: Props) {
   const [copied, setCopied] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const page = useRef<HTMLDivElement>(null);
@@ -134,7 +135,21 @@ export default function Room({ me, session, voice, partnerNames, base, movies, w
         <div className="row">
           {isHost && <ImportZone onImported={onImported} />}
           {movies.map((m) => (
-            <MovieCard key={m.id} movie={m} base={base} watchers={watchers[m.id]} onClick={() => onPick(m)} />
+            <MovieCard
+              key={m.id}
+              movie={m}
+              base={base}
+              watchers={watchers[m.id]}
+              onClick={() => onPick(m)}
+              onDelete={
+                // A guest can only delete their own copy; the host can't pull a video out from under people watching it.
+                !isHost && m.status === "missing"
+                  ? undefined
+                  : isHost && watchers[m.id]?.length
+                    ? `${listNames(watchers[m.id].map((w) => w.name))} ${watchers[m.id].length === 1 ? "is" : "are"} watching it. Delete it when they're done.`
+                    : () => onDelete(m)
+              }
+            />
           ))}
         </div>
         {!isHost && movies.length === 0 && <p className="empty">{session.hostName} hasn't added any videos yet.</p>}

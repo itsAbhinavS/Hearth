@@ -40,7 +40,12 @@ export const api = {
   setProfile: (name: string, avatar: string) => invoke<void>("set_profile", { name, avatar }),
   streamBase: () => invoke<string>("stream_base"),
   library: () => invoke<MovieInfo[]>("library_list"),
-  importMovie: (path: string) => invoke<MovieInfo>("library_import", { path }),
+  /** Adds a video to the library under `title` (empty: the file's name). */
+  importMovie: (path: string, title: string) => invoke<MovieInfo>("library_import", { path, title }),
+  /** What the upload pop-up shows: name from the file, size, length, a poster frame. */
+  previewMovie: (path: string) => invoke<{ title: string; size: number; duration: number; poster: string }>("library_preview", { path }),
+  /** Deletes a video from this computer only. */
+  deleteMovie: (id: string) => invoke<void>("library_delete", { id }),
   ffmpegStatus: () => invoke<boolean>("ffmpeg_status"),
   ffmpegInstall: () => invoke<void>("ffmpeg_install"),
   /** Opens a room and returns its invite. */

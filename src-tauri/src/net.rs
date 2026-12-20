@@ -995,6 +995,23 @@ impl Net {
             .collect()
     }
 
+    /// Delete a video from this computer. A download of it stops first; a host's
+    /// guests see it leave the library. A guest can download it again later while
+    /// the host still has it.
+    pub async fn delete_video(&self, id: &str) -> Result<()> {
+        if !is_video_id(id) {
+            bail!("unknown video");
+        }
+        self.wanted.lock().unwrap().remove(id);
+        if let Some(dl) = self.downloads.lock().unwrap().remove(id) {
+            dl.stop.store(true, Ordering::SeqCst);
+        }
+        self.library.delete(id)?;
+        self.library_changed().await;
+        (self.emit)("download-progress", json!({ "id": id, "progress": 0.0, "done": false, "deleted": true }));
+        Ok(())
+    }
+
     async fn guest_conn(&self) -> Option<Connection> {
         match &*self.session.lock().await {
             Session::Guest { peer: Some(p), .. } => Some(p.conn.clone()),

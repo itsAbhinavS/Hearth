@@ -45,7 +45,7 @@ async fn host_join_and_stream() {
     let guest_events = Arc::new(std::sync::Mutex::new(vec![]));
 
     let host_lib = Library::open(&root.join("host")).unwrap();
-    let movie = host_lib.import(video.into(), Arc::new(|_: &str, _: f64| {})).await.unwrap();
+    let movie = host_lib.import(video.into(), "", Arc::new(|_: &str, _: f64| {})).await.unwrap();
     let host = Net::new(host_lib.clone(), emitter("host", host_events.clone()), &root.join("host")).await.unwrap();
     host.set_name("Abhinav".into());
 

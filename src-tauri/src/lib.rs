@@ -71,16 +71,38 @@ fn library_list(state: State) -> Vec<MovieInfo> {
 }
 
 #[tauri::command]
-async fn library_import(state: State<'_>, path: String) -> CmdResult<MovieInfo> {
+async fn library_import(state: State<'_>, path: String, title: Option<String>) -> CmdResult<MovieInfo> {
     let emit = state.emit.clone();
     let src = PathBuf::from(&path);
-    let title = src.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+    let title = title.map(|t| library::clean_title(&t)).filter(|t| !t.is_empty()).unwrap_or_else(|| library::title_from_file(&src));
+    let shown = title.clone();
     let progress: library::ProgressFn = Arc::new(move |stage: &str, p: f64| {
-        emit("import-progress", json!({ "path": path, "title": title, "stage": stage, "progress": p }));
+        emit("import-progress", json!({ "path": path, "title": shown, "stage": stage, "progress": p }));
     });
-    let info = state.library.import(src, progress).await.map_err(err)?;
+    let info = state.library.import(src, &title, progress).await.map_err(err)?;
     state.net.library_changed().await;
     Ok(info)
+}
+
+/// What the upload pop-up shows before a video is added: its name, size, length and
+/// a poster frame (a JPEG data URL; empty when ffmpeg can't make one).
+#[tauri::command]
+async fn library_preview(path: String) -> CmdResult<serde_json::Value> {
+    let src = PathBuf::from(&path);
+    let size = std::fs::metadata(&src).map_err(|e| format!("Couldn't open that file: {e}"))?.len();
+    let duration = media::duration(&src).await.map_err(|_| "That file doesn't look like a video Hearth can read.".to_string())?;
+    let tmp = std::env::temp_dir().join(format!("hearth-preview-{}.jpg", rand::random::<u32>()));
+    let poster = match media::thumbnail(&src, &tmp, duration).await {
+        Ok(()) => std::fs::read(&tmp).map(|b| format!("data:image/jpeg;base64,{}", data_encoding::BASE64.encode(&b))).unwrap_or_default(),
+        Err(_) => String::new(),
+    };
+    let _ = std::fs::remove_file(&tmp);
+    Ok(json!({ "title": library::title_from_file(&src), "size": size, "duration": duration, "poster": poster }))
+}
+
+#[tauri::command]
+async fn library_delete(state: State<'_>, id: String) -> CmdResult<()> {
+    state.net.delete_video(&id).await.map_err(err)
 }
 
 #[tauri::command]
@@ -302,6 +324,8 @@ pub fn run() {
             stream_base,
             library_list,
             library_import,
+            library_preview,
+            library_delete,
             ffmpeg_status,
             ffmpeg_install,
             host_start,

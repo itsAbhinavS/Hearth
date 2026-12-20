@@ -33,6 +33,7 @@ The videos in these screenshots are abstract test clips made with ffmpeg. Abhina
 
 1. Everyone installs Hearth. On first launch it asks **"What should we call you?"** and only a name and an avatar are stored (no account, no login). The avatar is a cartoon bear, cat, dog, kid or sprout, or just the first letter of the name.
 2. The host drags a video (a movie, a home video, a clip) into Hearth.
+   - Nothing is added straight away. An **Add this video?** pop-up shows a frame from the video, the file, its size and length, and a **Name** box (filled in from the file name, editable). **Upload** adds it, **Cancel** doesn't. Several files at once are asked about one by one.
    - Hearth makes **its own copy** in the app's library folder. The original file is never touched or moved.
    - Hearth gives that copy a **video ID**: the BLAKE3 hash of the file. The title is just a label; the ID is what identifies the video.
 3. The host clicks **Host**. Hearth makes an **invite**, a line of text like `hearth-aeb3…`. The host clicks **Copy invite** and sends it to whoever they're watching with (WhatsApp, email, anything). A new room always gets a new invite, so an old one stops working.
@@ -53,8 +54,12 @@ The videos in these screenshots are abstract test clips made with ffmpeg. Abhina
    - Everyone else sees: *"<guest> is still loading… 63%. Please wait."*
    - That guest sees: *"Loading from <host>'s device… 63%."*
    Everyone resumes together once there is enough buffered. Anyone else in the video can press **Start without <name>** if someone's connection dropped or they haven't opened it yet.
-10. When the host ends the session, every guest goes back to the home screen. Their downloaded (or partly downloaded) video stays on their machine for next time.
-11. Voice chat runs inside the app over the same connection (headphones are needed, otherwise the video sound from the speakers goes back into the mic).
+10. Anyone can **delete** a video from their own computer with the bin on its card (it asks first). It only goes from that computer:
+    - A guest who deletes their copy sees it as **Not downloaded** again and can download it again while the host still has it.
+    - When the host deletes it, it leaves the room's library; guests who downloaded it keep their own copy. Once nobody has it, it's gone.
+    - The host can't delete a video someone is watching from them; the bin says who's watching.
+11. When the host ends the session, every guest goes back to the home screen. Their downloaded (or partly downloaded) video stays on their machine for next time.
+12. Voice chat runs inside the app over the same connection (headphones are needed, otherwise the video sound from the speakers goes back into the mic).
 
 Everyone is on a **different network** (different cities, different ISPs, mobile data or broadband). Hearth connects them directly.
 
@@ -200,9 +205,9 @@ cd src-tauri
 HEARTH_TEST_VIDEOS="C:/videos/sample.mkv" cargo test -- --nocapture
 ```
 
-- `tests/import.rs`: import, video ID, same file gives the same ID, library survives a restart.
+- `tests/import.rs`: import, video ID, same file gives the same ID, library survives a restart, the name given in the upload pop-up, deleting a video (even while its file is open) and adding it again.
 - `tests/scenarios.rs`: joining, refusing and reconnecting between several app cores at once (see Status).
-- `tests/resume_download.rs`: a download cut off twice still finishes and matches the host's hash.
+- `tests/resume_download.rs`: a download cut off twice still finishes and matches the host's hash; a guest who deletes their copy (also mid-download) can download it again, and once the host deletes it too it's gone.
 - `tests/update.rs`: the updater against a local server: no release yet, same or older versions, forged or altered manifests, offline then back online, pause and resume with HTTP ranges, cancel, a dropped connection that resumes by itself, a damaged download that is thrown away and never run, a server that ignores ranges, and a half-finished download from last time.
 - `tests/session.rs`: real end-to-end run over the internet: joining with an invite, iroh connection, join approval, library exchange, voice datagrams both ways, remembered-guest presence and rejoin without an invite (and no answer for strangers), seeking into an undownloaded part, full download, byte-identical copy, "host ended the session".
 
@@ -218,7 +223,8 @@ Working:
 
 - Custom window frame: no Windows title bar, Hearth's own top bar is the drag area with Windows-style minimize / maximize / close (they fade out with the player controls during a video), a slim floating scrollbar inset from the window edge (drag it or click the track), top bar turns solid on scroll
 - One-line intro and name screen with an avatar picker on first launch, profile pop-up to rename yourself or change avatar at any time (shown to everyone in the room straight away), Netflix-style home, library with posters and Ready / Partial / Not downloaded tags
-- Import by drag and drop or file picker, ffmpeg conversion (remux when possible, GPU encode otherwise), BLAKE3 video ID
+- Import by drag and drop or file picker, with an **Add this video?** pop-up (poster, size, length, editable name) before anything is added; delete from your own computer with a confirm step. Long names stay on one line and end in "…" everywhere (cards, player, toasts, pop-ups)
+- ffmpeg conversion (remux when possible, GPU encode otherwise), BLAKE3 video ID
 - Host with an invite (endpoint ID + room secret), join, host approval, online / offline status, "host ended the session"
 - Failure handling, tested with real connections over the internet (`tests/scenarios.rs`): forged and old invites, a full room (5 people) and a sixth person, four people asking at the same moment, two people waiting for the last place, one guest dropping while the others carry on, a guest who never comes back, messages and voice reaching exactly the right people, renames and avatars reaching everyone mid-session and after a reconnect, cancelling while the host decides, double clicks on Host and Join, broken and silent connections that reconnect by themselves, the host closing the room or vanishing, and downloads cut off twice that still finish byte-identical (`tests/resume_download.rs`)
 - Sync tested under bad networks (`src/sync.test.ts`, `npm test`): skewed clocks, delay and jitter, lost messages, dropouts, everyone clicking at the same instant in rooms of up to 5, a guest dropping or leaving while the room waits, plus 40 random rooms (`FUZZ_SEEDS=300 npm test` for more)

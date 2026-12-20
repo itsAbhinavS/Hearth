@@ -13,6 +13,7 @@ export {
   CornersIn,
   CornersOut,
   DownloadSimple,
+  FilmStrip,
   IconContext,
   Microphone,
   MicrophoneSlash,
@@ -26,5 +27,6 @@ export {
   SpeakerX,
   Shuffle,
   Trash,
+  UploadSimple,
   X,
 } from "@phosphor-icons/react";

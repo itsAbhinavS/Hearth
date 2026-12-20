@@ -19,11 +19,12 @@ type Props = {
   onHost: () => void;
   onJoin: () => void;
   onImported: () => void;
+  onDelete: (m: MovieInfo) => void;
 };
 
 import { Broadcast, SignIn } from "../icons";
 
-export default function Home({ name, avatar, onProfile, base, library, partners, onJoinPartner, onForgetPartner, onHost, onJoin, onImported }: Props) {
+export default function Home({ name, avatar, onProfile, base, library, partners, onJoinPartner, onForgetPartner, onHost, onJoin, onImported, onDelete }: Props) {
   // Only the library panel scrolls; the rest of Home stays put.
   const shelf = useRef<HTMLDivElement>(null);
   return (
@@ -60,7 +61,7 @@ export default function Home({ name, avatar, onProfile, base, library, partners,
           <div className="row">
             <ImportZone onImported={onImported} />
             {library.map((m) => (
-              <MovieCard key={m.id} movie={m} base={base} />
+              <MovieCard key={m.id} movie={m} base={base} onDelete={() => onDelete(m)} />
             ))}
           </div>
         </div>

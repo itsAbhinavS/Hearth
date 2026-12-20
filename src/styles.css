@@ -550,6 +550,7 @@ p {
   height: 100%;
   display: grid;
   place-items: center;
+  min-width: 0;
   padding: 16px;
   text-align: center;
   font-weight: 800;
@@ -653,6 +654,38 @@ p {
 .people .avatar.elsewhere {
   opacity: 0.45;
   filter: grayscale(0.6);
+}
+/* Delete this computer's copy: a small bin that shows on hover. */
+.card .card-delete {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 0;
+  display: grid;
+  place-items: center;
+  font-size: 15px;
+  color: #fff;
+  background: rgba(20, 20, 20, 0.82);
+  backdrop-filter: blur(6px);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.15s, background 0.15s;
+}
+.card:hover .card-delete {
+  opacity: 1;
+}
+.card .card-delete:hover {
+  background: var(--red);
+}
+.card .card-delete[aria-disabled="true"] {
+  color: #888;
+  cursor: not-allowed;
+}
+.card .card-delete[aria-disabled="true"]:hover {
+  background: rgba(20, 20, 20, 0.82);
 }
 .card .bar {
   position: absolute;
@@ -931,6 +964,10 @@ p {
   font-size: 20px;
   font-weight: 700;
   flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .icon-btn {
   background: transparent;
@@ -1693,4 +1730,75 @@ button.me-chip:hover {
 }
 .people .avatar.pic {
   padding: 0;
+}
+
+/* ---------- one-line names ---------- */
+/* A video's name never takes more than one line: a long one ends in "…". */
+.clip {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+b.clip,
+span.clip {
+  display: inline-block;
+  vertical-align: bottom;
+}
+.card .poster-fallback .clip {
+  max-width: 100%;
+}
+
+/* ---------- upload pop-up ---------- */
+.upload-modal {
+  width: 520px;
+}
+.upload-poster {
+  aspect-ratio: 16 / 9;
+  border-radius: 6px;
+  overflow: hidden;
+  background: #0d0d0d;
+}
+.upload-poster img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.upload-poster-empty {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  font-size: 48px;
+  color: #555;
+}
+.upload-file {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  font-size: 13px;
+  margin-top: -6px;
+}
+.upload-file .clip {
+  flex: 1;
+}
+.upload-meta {
+  flex: none;
+  white-space: nowrap;
+}
+.upload-name {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--muted);
+}
+.modal .delete-title {
+  display: block;
+  font-size: 16px;
+  margin-top: -8px;
 }

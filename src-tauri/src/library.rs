@@ -138,7 +138,13 @@ impl Library {
         let mut entries = HashMap::new();
         for dir in fs::read_dir(&root)?.flatten() {
             let path = dir.path();
-            if !path.is_dir() || path.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.')) {
+            let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+            // Deleted videos Windows wouldn't let go of last time, and imports cut short.
+            if name.starts_with(".trash-") || name.starts_with(".import-") {
+                let _ = fs::remove_dir_all(&path);
+                continue;
+            }
+            if !path.is_dir() || name.starts_with('.') {
                 continue;
             }
             match load_entry(&path) {
@@ -345,12 +351,31 @@ impl Library {
         Ok(buf)
     }
 
+    /// Remove a video (complete or partly downloaded) from this computer.
+    /// Returns false when it wasn't here.
+    pub fn delete(&self, id: &str) -> Result<bool> {
+        if self.entries.lock().unwrap().remove(id).is_none() {
+            return Ok(false);
+        }
+        let dir = self.dir(id);
+        // Move it out of the way first, so it's gone from the library at once even if
+        // Windows still has the file open (the player, an upload to a guest).
+        let trash = self.root.join(format!(".trash-{}", rand::random::<u32>()));
+        let target = if fs::rename(&dir, &trash).is_ok() { trash } else { dir };
+        if let Err(e) = fs::remove_dir_all(&target) {
+            tracing::warn!("{id}: couldn't delete everything yet ({e}); cleaned up on the next start");
+        }
+        self.tick.send_modify(|v| *v += 1);
+        Ok(true)
+    }
+
     /// Copy a video into the library, converting it to a streaming-friendly MP4.
-    pub async fn import(self: &Arc<Self>, src: PathBuf, progress: ProgressFn) -> Result<MovieInfo> {
-        let title = src
-            .file_stem()
-            .map(|s| s.to_string_lossy().replace(['.', '_'], " ").trim().to_string())
-            .unwrap_or_else(|| "Untitled".into());
+    /// `title` is the name the person gave it; empty means the file's name.
+    pub async fn import(self: &Arc<Self>, src: PathBuf, title: &str, progress: ProgressFn) -> Result<MovieInfo> {
+        let title = match clean_title(title) {
+            t if !t.is_empty() => t,
+            _ => title_from_file(&src),
+        };
         let work = self.root.join(format!(".import-{}", rand::random::<u32>()));
         fs::create_dir_all(&work)?;
         let result = self.import_into(&src, &work, title, progress).await;
@@ -418,6 +443,23 @@ impl Library {
         let _ = fs::remove_dir_all(self.dir(id));
         Ok(false)
     }
+}
+
+/// A video's name as a person would write it: "my_holiday.2024" → "my holiday 2024".
+pub fn title_from_file(src: &Path) -> String {
+    let t = src.file_stem().map(|s| clean_title(&s.to_string_lossy().replace(['.', '_'], " "))).unwrap_or_default();
+    if t.is_empty() {
+        "Untitled".into()
+    } else {
+        t
+    }
+}
+
+/// One line, no control characters, at most 120 characters.
+pub fn clean_title(title: &str) -> String {
+    let one_line: String = title.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+    let words: Vec<&str> = one_line.split_whitespace().collect();
+    words.join(" ").chars().take(120).collect::<String>().trim().to_string()
 }
 
 fn load_entry(dir: &Path) -> Result<Entry> {

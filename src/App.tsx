@@ -3,8 +3,9 @@ import { api, errText, isCancelled, Member, Members, MovieInfo, on, PartnerStatu
 import Welcome from "./screens/Welcome";
 import Home from "./screens/Home";
 import Room, { Session } from "./screens/Room";
-import { HostingModal, JoinModal, JoinRequestModal, PartnerJoinModal, Toast } from "./components/Modals";
+import { DeleteModal, HostingModal, JoinModal, JoinRequestModal, PartnerJoinModal, Toast } from "./components/Modals";
 import { canJoin, PartnerView } from "./components/Partners";
+import { shortTitle } from "./components/MovieCard";
 import WindowControls from "./components/WindowControls";
 import Player from "./screens/Player";
 import { Model, RoomState, SyncController } from "./sync";
@@ -42,6 +43,8 @@ export default function App() {
   const [partners, setPartners] = useState<PartnerView[]>([]);
   const [partnerJoin, setPartnerJoin] = useState<PartnerView | null>(null);
   const [roomOpened, setRoomOpened] = useState<PartnerView | null>(null);
+  /** The video the "Delete …?" pop-up asks about. */
+  const [deleting, setDeleting] = useState<MovieInfo | null>(null);
   const update = useUpdate();
   // At launch, wait up to 3 s for the update check so nobody starts something
   // only to have it cut off by the update screen a moment later.
@@ -376,6 +379,7 @@ export default function App() {
           watchers={watchers}
           partnerNames={partners.map((p) => p.name)}
           onPick={pick}
+          onDelete={setDeleting}
           onImported={refreshLibrary}
           onLeave={leave}
           onProfile={() => setProfileOpen(true)}
@@ -401,6 +405,7 @@ export default function App() {
           onHost={() => setModal("hosting")}
           onJoin={() => setModal("join")}
           onImported={refreshLibrary}
+          onDelete={setDeleting}
         />
       )}
 
@@ -460,7 +465,7 @@ export default function App() {
             </>
           }
         >
-          <b>{asked?.openedBy || "Someone"}</b> started <b>{invite.title}</b>. Watch together?
+          <b>{asked?.openedBy || "Someone"}</b> started <b title={invite.title}>{shortTitle(invite.title)}</b>. Watch together?
         </Toast>
       )}
       {roomOpened && onHome && !modal && !partnerJoin && !invite && (
@@ -486,6 +491,24 @@ export default function App() {
         </Toast>
       )}
       {notice && !invite && <Toast>{notice}</Toast>}
+      {deleting && (
+        <DeleteModal
+          movie={deleting}
+          note={
+            session?.role === "guest"
+              ? `This removes your copy from this computer. While ${session.hostName} still has it, you can download it again.`
+              : session
+                ? "This removes it from this computer. Anyone in the room who hasn't downloaded it can't watch it from you any more."
+                : "This removes it from this computer. Anyone who has their own copy keeps it."
+          }
+          onCancel={() => setDeleting(null)}
+          onDone={() => {
+            setDeleting(null);
+            refreshLibrary();
+            refreshRemote();
+          }}
+        />
+      )}
       {profileOpen && <ProfilePanel name={name} avatar={avatar} onSave={saveProfile} onClose={() => setProfileOpen(false)} />}
       {mustUpdate && session && (
         <div className="update-banner">

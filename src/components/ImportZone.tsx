@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
 import { api, errText, on } from "../api";
 import { DownloadSimple, Plus } from "../icons";
+import UploadModal from "./UploadModal";
 
 type Job = { title: string; stage: string; progress: number };
 
@@ -14,6 +15,10 @@ export default function ImportZone({ onImported }: { onImported: () => void }) {
   const [jobs, setJobs] = useState<Record<string, Job>>({});
   const [error, setError] = useState("");
   const [ffmpeg, setFfmpeg] = useState<"ok" | "missing" | "installing">("ok");
+  /** Picked or dropped files waiting for the upload pop-up, one at a time. */
+  const [asking, setAsking] = useState<string[]>([]);
+  /** Uploads run one after another. */
+  const queue = useRef<Promise<void>>(Promise.resolve());
 
   useEffect(() => {
     api.ffmpegStatus().then((ok) => setFfmpeg(ok ? "ok" : "missing"));
@@ -37,14 +42,18 @@ export default function ImportZone({ onImported }: { onImported: () => void }) {
       setFfmpeg("missing");
       return;
     }
-    for (const path of paths) {
-      const ext = path.split(".").pop()?.toLowerCase() ?? "";
-      if (!VIDEO_EXT.includes(ext)) {
-        setError("That doesn't look like a video file.");
-        continue;
-      }
+    const videos = paths.filter((p) => VIDEO_EXT.includes(p.split(".").pop()?.toLowerCase() ?? ""));
+    if (videos.length < paths.length) setError("That doesn't look like a video file.");
+    // Nothing is added until the person says so in the upload pop-up.
+    setAsking((a) => [...a, ...videos.filter((p) => !a.includes(p))]);
+  }
+
+  function upload(path: string, title: string) {
+    setAsking((a) => a.filter((p) => p !== path));
+    setJobs((j) => ({ ...j, [path]: { title, stage: "Waiting", progress: 0 } }));
+    queue.current = queue.current.then(async () => {
       try {
-        await api.importMovie(path);
+        await api.importMovie(path, title);
         onImported();
       } catch (e) {
         setError(errText(e));
@@ -55,7 +64,7 @@ export default function ImportZone({ onImported }: { onImported: () => void }) {
           return next;
         });
       }
-    }
+    });
   }
 
   useEffect(() => {
@@ -88,9 +97,14 @@ export default function ImportZone({ onImported }: { onImported: () => void }) {
 
   return (
     <>
+      {asking[0] && (
+        <UploadModal key={asking[0]} path={asking[0]} onUpload={(title) => upload(asking[0], title)} onCancel={() => setAsking((a) => a.slice(1))} />
+      )}
       {Object.entries(jobs).map(([path, job]) => (
         <div className="import-card" key={path}>
-          <b>{job.title}</b>
+          <b className="clip" title={job.title}>
+            {job.title}
+          </b>
           <span className="muted">
             {job.stage} {job.progress > 0 && `${Math.floor(job.progress * 100)}%`}
           </span>

@@ -4,6 +4,7 @@ import { Model, OWN_LINK, RoomState, SyncController } from "../sync";
 import type { VoiceController } from "../voice";
 import VoiceButton from "../components/VoiceButton";
 import People from "../components/People";
+import { shortTitle } from "../components/MovieCard";
 import {
   ArrowClockwise,
   ArrowCounterClockwise,
@@ -226,7 +227,7 @@ export default function Player({ movie, base, ctrl, voice, roomState, members, y
     const sid = m.host ? "" : m.id;
     if (model.members.includes(sid)) continue;
     const there = roomState?.videos.find((v) => v.members.includes(sid));
-    elsewhere[m.id] = there ? `watching ${there.title}` : "not watching";
+    elsewhere[m.id] = there ? `watching ${shortTitle(there.title)}` : "not watching";
   }
 
   // The window controls live outside the player; fade them with the player's own controls.
@@ -286,7 +287,7 @@ export default function Player({ movie, base, ctrl, voice, roomState, members, y
         <button className="icon-btn" onClick={close} title="Back">
           <ArrowLeft />
         </button>
-        <div className="title" data-tauri-drag-region>
+        <div className="title" data-tauri-drag-region title={movie.title}>
           {movie.title}
         </div>
         {members.length > 1 && (
