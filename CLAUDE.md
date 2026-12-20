@@ -24,7 +24,8 @@ Desktop app for friends and family in different places to watch videos (movies, 
 - Import icons only from `src/icons.ts`, never straight from the package. To use a new icon, add it to the export list in `src/icons.ts` first.
 - `src/main.tsx` wraps the app in an `IconContext` with `weight: "fill"`, size `1.15em` and `currentColor`, so icons take on the text size and colour around them. Don't pass `weight` to individual icons.
 - No emoji or Unicode symbols used as icons (▶, ❚❚, ⛶, 🎙️ and so on).
-- The one non-Phosphor graphic is Hearth's own heart shield (vector in `src-tauri/app-icon.svg`, traced from `app-icon.png`), drawn beside the wordmark by `src/components/Logo.tsx`. Use `<Logo />` wherever the name appears.
+- Two things aren't Phosphor. One is Hearth's own heart shield (vector in `src-tauri/app-icon.svg`, traced from `app-icon.png`), drawn beside the wordmark by `src/components/Logo.tsx`. Use `<Logo />` wherever the name appears.
+- The other is the three window buttons in `WindowControls.tsx`. They copy Windows' hairline minimize / maximize / restore / close glyphs, which Phosphor's fill weight can't draw.
 - The app icon (exe, taskbar, Start menu, installer) is the red heart shield in `src-tauri/app-icon.png` (1024 px, transparent). After changing it run `npx tauri icon src-tauri/app-icon.png`, delete the `icons/android` and `icons/ios` folders it adds (Hearth is desktop only), and `touch src-tauri/build.rs` before building, or Cargo keeps the old icon inside `hearth.exe`.
 - To find an icon, search phosphoricons.com and use its PascalCase name, e.g. `Play`, `Microphone`, `CornersOut`.
 
@@ -37,7 +38,7 @@ Desktop app for friends and family in different places to watch videos (movies, 
 
 Netflix-like dark theme: background `#141414`, red `#e50914`, all colours as CSS variables in `src/styles.css`. Plain CSS, no UI framework.
 
-- **No native title bar.** The window has `decorations: false`. Minimize, maximize/restore and close are `src/components/WindowControls.tsx` (Phosphor fill `MinusCircle`, `ArrowCircleUpRight`/`ArrowCircleDownLeft`, `XCircle`), fixed in the top-right corner over every screen.
+- **No native title bar.** The window has `decorations: false`. Minimize, maximize/restore and close are `src/components/WindowControls.tsx`, shaped like Windows' own caption buttons: flat 46 x 32 px buttons flush with the top-right corner, 10 px hairline glyphs, a light grey hover and a red (`#e81123`) hover for close. They show over every screen.
 - Any screen with a top bar must keep `--controls-w` free on the right and mark the bar and its empty containers `data-tauri-drag-region`, so the window can be dragged. A screen with no bar uses `<div className="drag-strip" data-tauri-drag-region />`.
 - Spacing: `--gutter` is the one left/right margin, shared by the bar, hero, rows and player. `--bar-h` is the top bar height.
 

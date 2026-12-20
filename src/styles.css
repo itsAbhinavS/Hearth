@@ -14,7 +14,7 @@
   --gutter: clamp(28px, 3.6vw, 56px);
   --bar-h: 64px;
   /* Space the custom window controls take in the top-right corner. */
-  --controls-w: 116px;
+  --controls-w: 138px;
   font-family: "Inter Variable", "Inter", "Segoe UI", system-ui, sans-serif;
   color: var(--text);
   background: var(--bg);
@@ -1206,44 +1206,65 @@ svg {
 /* ---------- window chrome (no native title bar) ---------- */
 .window-controls {
   position: fixed;
-  top: 10px;
-  right: 10px;
+  top: 0;
+  right: 0;
   z-index: 200;
   display: flex;
-  gap: 0;
   transition: opacity 0.3s;
 }
+/* Shaped like Windows' caption buttons: flat, full height, flush with the corner. */
 .wc {
-  width: 34px;
-  height: 34px;
+  width: 46px;
+  height: 32px;
   padding: 0;
   border: 0;
-  border-radius: 50%;
+  border-radius: 0;
   background: transparent;
-  color: rgba(255, 255, 255, 0.5);
+  color: rgba(255, 255, 255, 0.86);
   display: grid;
   place-items: center;
-  cursor: pointer;
-  transition: color 0.15s, transform 0.12s;
+  cursor: default;
+  transition: background-color 0.1s, color 0.1s;
 }
 .wc svg {
-  width: 26px;
-  height: 26px;
-  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.45));
+  width: 10px;
+  height: 10px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1;
+  shape-rendering: crispEdges;
+  /* Keeps the lines readable over a bright video frame; invisible on dark. */
+  filter: drop-shadow(0 0 1.5px rgba(0, 0, 0, 0.55));
+}
+.wc svg.x {
+  shape-rendering: geometricPrecision;
 }
 .wc:hover {
+  background: rgba(255, 255, 255, 0.09);
   color: #fff;
-  transform: scale(1.08);
-}
-.wc.close:hover {
-  color: var(--red);
 }
 .wc:active {
-  transform: scale(0.92);
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(255, 255, 255, 0.6);
+}
+.wc.close:hover {
+  background: #e81123;
+  color: #fff;
+}
+.wc.close:active {
+  background: #b5101d;
+  color: rgba(255, 255, 255, 0.8);
+}
+.wc:hover svg,
+.wc:active svg {
+  filter: none;
 }
 .wc:focus-visible {
-  outline: 2px solid rgba(255, 255, 255, 0.6);
-  outline-offset: 1px;
+  outline: 1px solid rgba(255, 255, 255, 0.7);
+  outline-offset: -3px;
+}
+.window-controls.blurred .wc:not(:hover) {
+  color: rgba(255, 255, 255, 0.4);
 }
 /* Hidden with the player's controls while a video plays, back on mouse move. */
 .ui-idle .window-controls {
