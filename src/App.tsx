@@ -120,6 +120,8 @@ export default function App() {
             if (!old) setNotice(`${m.name} joined.`);
             else if (old.online && m.reconnecting) setNotice(`${m.name}'s connection dropped. Waiting for them to come back…`);
             else if (old.reconnecting && m.online) setNotice(`${m.name} is back.`);
+            // Joined or back: their voice starts on a fresh chain (see VoiceController.rejoined).
+            if (!old || (!old.online && m.online)) voiceRef.current?.rejoined(m.id);
           }
           for (const o of before) {
             if (o.id !== p.you && !p.members.some((m) => m.id === o.id)) {

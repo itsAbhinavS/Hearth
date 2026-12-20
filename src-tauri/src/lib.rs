@@ -262,6 +262,8 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
+            #[cfg(windows)]
+            allow_microphone(app);
             let dir = data_dir(app);
             std::fs::create_dir_all(&dir)?;
             let handle = app.handle().clone();
@@ -324,4 +326,39 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running Hearth");
+}
+
+/// Voice chat needs the mic, and Hearth's window only ever shows Hearth's own pages.
+/// Without this, WebView2 asks with its own small prompt, which can open off-screen
+/// or behind the full-screen player: the mic then never starts and nobody hears you.
+/// Windows' own privacy switch for the microphone still applies.
+#[cfg(windows)]
+fn allow_microphone(app: &tauri::App) {
+    use webview2_com::{
+        Microsoft::Web::WebView2::Win32::{
+            COREWEBVIEW2_PERMISSION_KIND, COREWEBVIEW2_PERMISSION_KIND_MICROPHONE, COREWEBVIEW2_PERMISSION_STATE_ALLOW,
+        },
+        PermissionRequestedEventHandler,
+    };
+    let Some(window) = app.get_webview_window("main") else { return };
+    let result = window.with_webview(|webview| unsafe {
+        let Ok(core) = webview.controller().CoreWebView2() else { return };
+        let handler = PermissionRequestedEventHandler::create(Box::new(|_, args| {
+            if let Some(args) = args {
+                let mut kind = COREWEBVIEW2_PERMISSION_KIND::default();
+                args.PermissionKind(&mut kind)?;
+                if kind == COREWEBVIEW2_PERMISSION_KIND_MICROPHONE {
+                    args.SetState(COREWEBVIEW2_PERMISSION_STATE_ALLOW)?;
+                }
+            }
+            Ok::<(), windows_core::Error>(())
+        }));
+        let mut token = 0i64;
+        if let Err(e) = core.add_PermissionRequested(&handler, &mut token) {
+            tracing::warn!("couldn't set up the microphone permission: {e}");
+        }
+    });
+    if let Err(e) = result {
+        tracing::warn!("couldn't reach the webview for the microphone permission: {e}");
+    }
 }
