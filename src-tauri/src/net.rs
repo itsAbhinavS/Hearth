@@ -1287,6 +1287,12 @@ impl Net {
 
     // ------------------------------------------------------------------ shared
 
+    /// Hosting or in someone's room right now. Never blocks: a session that's busy
+    /// changing counts as in a room.
+    pub fn in_room(&self) -> bool {
+        self.session.try_lock().map(|s| !matches!(*s, Session::Idle)).unwrap_or(true)
+    }
+
     pub async fn is_connected(&self) -> bool {
         match &*self.session.lock().await {
             Session::Guest { peer, .. } => peer.as_ref().is_some_and(|p| p.conn.close_reason().is_none()),

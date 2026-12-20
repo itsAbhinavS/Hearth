@@ -23,9 +23,9 @@ export type Members = { members: Member[]; you: string; max: number };
 
 export type BufferStatus = { ahead: number; progress: number };
 
-/** The forced updater (src-tauri/src/update.rs). */
+/** The automatic updater (src-tauri/src/update.rs). */
 export type UpdateStatus = {
-  phase: "checking" | "current" | "offline" | "available" | "downloading" | "paused" | "verifying" | "installing" | "failed";
+  phase: "checking" | "current" | "offline" | "available" | "downloading" | "paused" | "verifying" | "ready" | "installing" | "failed";
   current: string;
   version: string | null;
   notes: string;
@@ -65,9 +65,6 @@ export const api = {
   voiceSend: (frame: number[]) => invoke<void>("voice_send", { frame }),
   updateStatus: () => invoke<UpdateStatus>("update_status"),
   updateCheck: () => invoke<void>("update_check"),
-  updateDownload: () => invoke<void>("update_download"),
-  updatePause: () => invoke<void>("update_pause"),
-  updateCancel: () => invoke<void>("update_cancel"),
 };
 
 export function on<T>(event: string, cb: (payload: T) => void): Promise<UnlistenFn> {

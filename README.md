@@ -128,7 +128,7 @@ Hearth/
     src/net.rs      iroh endpoint, host/join, reconnects, chunk protocol
     src/invite.rs   room invites (host's endpoint ID + room secret)
     src/stream.rs   local HTTP range server used by the player
-    src/update.rs   forced updates from GitHub Releases
+    src/update.rs   automatic updates from GitHub Releases
     src/profile.rs  the user's name and avatar
   scripts/release.mjs  signs a release for the updater
 ```
@@ -155,11 +155,9 @@ npm run tauri build
 
 Output: `src-tauri/target/release/bundle/nsis/Hearth_<version>_x64-setup.exe`
 
-### Updates (required for everyone)
+### Updates (automatic)
 
-Every installed Hearth checks for a newer version when it opens and every hour after that. Offline, it opens as usual and checks again every 30 s, so it asks as soon as the internet is back.
-
-When a newer version is out, Hearth shows only the update screen: **Update now**, then a progress bar with size, speed and time left, plus **Pause / Resume** and **Cancel**. Cancelling throws the download away, but the screen stays: Hearth doesn't open again until the new version is installed. A dropped connection pauses the download and it carries on by itself from where it stopped. When it's done, the installer runs with a small progress window and starts Hearth again. Someone already in a room finishes the session first; the update screen takes over when they leave.
+Updates are automatic and nobody has to accept anything. Hearth opens straight away without waiting for a check; a minute later, and every 30 minutes after that, it looks for a new version in the background (every 30 s while offline). A new version downloads by itself, with a small card in the bottom-left corner showing the progress bar, size, speed and time left (hidden while a video plays). A dropped connection pauses the download and it carries on by itself from where it stopped; a damaged download is thrown away and tried again at the next check. Once it's downloaded and checked, it installs right away, with a small progress window, and Hearth opens again by itself. Someone in a room is never cut off: the card says **"Hearth 0.3.0 is ready. It installs as soon as you leave the room."** and the install starts the moment they leave.
 
 Where it looks: `https://github.com/itsAbhinavS/Hearth/releases/latest/download/latest.json`. That file names the version, installer URL, size and SHA-256, signed with an ed25519 key. The public half is compiled into the app (`PUBLIC_KEY` in `update.rs`), so a release that isn't signed with the private key, or a file that doesn't match the hash, is never run, and an older version is never offered.
 
@@ -168,7 +166,7 @@ To publish a release:
 1. Bump the version in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `package.json` (the updater compares versions, so it has to go up).
 2. `npm run tauri build`
 3. `node scripts/release.mjs sign "What changed, in a line or two"` writes `release/latest.json` and a copy of the installer.
-4. On GitHub, **Releases → Draft a new release**, tag `v<version>` on `main`, attach both files from `release/`, publish. Every copy that opens after that has to update.
+4. On GitHub, **Releases → Draft a new release**, tag `v<version>` on `main`, attach both files from `release/`, publish. Every copy picks it up within about 30 minutes (or a minute after it next opens) and installs it by itself.
 
 The private key is in `~/.hearth/update-signing-key.pem` (made once with `node scripts/release.mjs keygen`). Keep a backup: without it no installed copy will take another update. It's never committed (`*.pem` and `release/` are ignored).
 
@@ -209,7 +207,7 @@ HEARTH_TEST_VIDEOS="C:/videos/sample.mkv" cargo test -- --nocapture
 - `tests/import.rs`: import, video ID, same file gives the same ID, library survives a restart, the name given in the upload pop-up, deleting a video (even while its file is open) and adding it again, and removing videos not opened for 28 days (older libraries start counting from the update).
 - `tests/scenarios.rs`: joining, refusing and reconnecting between several app cores at once (see Status).
 - `tests/resume_download.rs`: a download cut off twice still finishes and matches the host's hash; a guest who deletes their copy (also mid-download) can download it again, and once the host deletes it too it's gone.
-- `tests/update.rs`: the updater against a local server: no release yet, same or older versions, forged or altered manifests, offline then back online, pause and resume with HTTP ranges, cancel, a dropped connection that resumes by itself, a damaged download that is thrown away and never run, a server that ignores ranges, and a half-finished download from last time.
+- `tests/update.rs`: the updater against a local server: no release yet, same or older versions, forged or altered manifests, offline then back online, pause and resume with HTTP ranges, cancel, a dropped connection that resumes by itself, a damaged download that is thrown away and never run, a server that ignores ranges, a half-finished download from last time, and the automatic mode: no check before the first interval, installing with nobody pressing anything, waiting while someone is in a room, and retrying a damaged download.
 - `tests/session.rs`: real end-to-end run over the internet: joining with an invite, iroh connection, join approval, library exchange, voice datagrams both ways, remembered-guest presence and rejoin without an invite (and no answer for strangers), seeking into an undownloaded part, full download, byte-identical copy, "host ended the session".
 
 ## Branches
@@ -237,7 +235,7 @@ Working:
 - Voice chat: mic button in the room and the player (off until pressed, Windows / WebView asks for mic permission the first time), live level ring, speaking glow and a volume slider per person (click their avatar), the host forwards each voice to the others, ~60 ms jitter buffer that drops old audio so the delay never grows
 
 - First release, [v0.2.0](https://github.com/itsAbhinavS/Hearth/releases/tag/v0.2.0), published with a signed `latest.json`
-- Required updates: checks GitHub Releases at launch and hourly (every 30 s while offline), blocking update screen with progress, pause / resume / cancel, signed and hash-checked before the installer runs
+- Automatic updates: never holds up opening Hearth, checks GitHub Releases a minute after launch and every 30 minutes (every 30 s while offline), downloads and installs by itself with a progress card in the corner, waits until you leave a room, signed and hash-checked before the installer runs
 
 Not done yet:
 

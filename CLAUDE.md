@@ -15,7 +15,7 @@ Desktop app for friends and family in different places to watch videos (movies, 
 - Sync: the host holds the playback state (`src/sync.ts`). Every video someone is watching is its own sub-room with its own state, members and invited people; several can be on at once. Membership comes from each person's status (`watching`), never from a one-off message. Voice stays room-wide.
 - Voice: the mic is captured in the WebView with echo cancellation, noise suppression and auto gain. It's encoded to Opus with WebCodecs and sent as QUIC datagrams (`src/voice.ts`). Voice heals itself: a mic that's on but sends nothing for 1.5 s is reopened, and a frame far behind the last one is a rejoiner's new stream, not a late frame. Hearth's window allows the mic itself (`allow_microphone` in `lib.rs`), so WebView2's prompt never shows. `tests/scenarios.rs` checks voice after reconnects and rejoins.
 - Avatars: DiceBear (`@dicebear/core` + `@dicebear/styles`), only Bears, Cats, Dogs, Jonna Kids and Sprouts (CC0), drawn locally in `src/avatar.ts`. Saved and sent as `"style:seed"`; `""` is the first letter. The Rust side only accepts that list (`clean_avatar` in `net.rs`), so add a style in both places.
-- Updates: `src-tauri/src/update.rs` checks `latest.json` on the newest GitHub release and blocks the app until a newer signed version is installed. Debug builds skip the check unless `HEARTH_UPDATE_URL` (and `HEARTH_UPDATE_KEY`, `HEARTH_UPDATE_RETRY_SECS`, `HEARTH_UPDATE_DRY_RUN`) point at a test server. Keep `tests/update.rs` passing.
+- Updates: automatic (`src-tauri/src/update.rs`, `Config::auto`). Opening Hearth never waits for a check: it checks `latest.json` on the newest GitHub release a minute after launch and every 30 minutes, downloads a newer signed version by itself (progress in `UpdateProgress.tsx`, a corner card, hidden in the player) and installs it, except while the person is in a room (`Net::in_room` → `Phase::Ready`, installs when they leave). Never add a step that asks the user. Debug builds skip the check unless `HEARTH_UPDATE_URL` (and `HEARTH_UPDATE_KEY`, `HEARTH_UPDATE_RETRY_SECS`, `HEARTH_UPDATE_FIRST_SECS`, `HEARTH_UPDATE_DRY_RUN`) point at a test server. Keep `tests/update.rs` passing.
 - Font: Inter, bundled through `@fontsource-variable/inter`. The app loads nothing from a CDN.
 
 ## Icons: Phosphor only, Fill weight only
@@ -56,7 +56,7 @@ cd src-tauri && cargo test --test session  # real P2P run over the internet
 cd src-tauri && cargo test --test scenarios -- --test-threads 6   # joins, refusals, reconnects (~75 s)
 cd src-tauri && cargo test --test resume_download                 # needs HEARTH_TEST_VIDEOS
 npm run tauri build                    # installer in src-tauri/target/release/bundle/nsis/
-cd src-tauri && cargo test --test update                          # the forced updater (~5 s)
+cd src-tauri && cargo test --test update                          # the automatic updater (~10 s)
 node scripts/release.mjs sign "notes"  # sign a release: release/latest.json + installer to upload
 ```
 
@@ -66,7 +66,7 @@ node scripts/release.mjs sign "notes"  # sign a release: release/latest.json + i
 ## Rules
 
 - Keep files LF (`.gitattributes` sets this). `core.autocrlf` is on for this machine.
-- Releases: the version lives in `tauri.conf.json`, `Cargo.toml` and `package.json`; bump all three. Sign with `scripts/release.mjs` (key in `~/.hearth/update-signing-key.pem`, never in the repo) and upload `release/latest.json` plus the installer to a GitHub release tagged `v<version>`. Publishing a release forces every user to update, so only do it when the owner asks. The README's download links name the installer file (`Hearth_<version>_x64-setup.exe`), so update them with every release.
+- Releases: the version lives in `tauri.conf.json`, `Cargo.toml` and `package.json`; bump all three. Sign with `scripts/release.mjs` (key in `~/.hearth/update-signing-key.pem`, never in the repo) and upload `release/latest.json` plus the installer to a GitHub release tagged `v<version>`. Publishing a release updates every copy by itself within about 30 minutes, so only do it when the owner asks. The README's download links name the installer file (`Hearth_<version>_x64-setup.exe`), so update them with every release.
 - ffmpeg isn't bundled. The app finds it next to the exe, on PATH, or in a winget install, and offers a one-click winget install. Only the host needs it.
 - Git: use git-flow branches. `main` is for stable versions, `develop` is the working branch, and each piece of work goes on a `feature/*` branch that's fast-forward merged into develop. Write commit messages in the owner's plain style, with no AI co-author lines. Push at most 8 commits a day; any extra stay local.
 

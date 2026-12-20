@@ -1,5 +1,6 @@
-//! The forced updater against a local test server: what it finds, and every way
-//! the download can be paused, cancelled, cut off or tampered with.
+//! The updater against a local test server: what it finds, and every way the
+//! download can be paused, cancelled, cut off or tampered with. The last tests run
+//! it the way the app does: on its own, with nobody pressing anything.
 //!
 //!   cargo test --test update
 
@@ -163,6 +164,10 @@ async fn rig(test: &str, manifest_version: Option<&str>) -> Rig {
 }
 
 async fn rig_with(test: &str, server: Arc<Server>, addr: SocketAddr, manifest_version: Option<&str>) -> Rig {
+    rig_tweaked(test, server, addr, manifest_version, |_| {}).await
+}
+
+async fn rig_tweaked(test: &str, server: Arc<Server>, addr: SocketAddr, manifest_version: Option<&str>, tweak: impl FnOnce(&mut Config)) -> Rig {
     let key = SecretKey::generate();
     if let Some(v) = manifest_version {
         *server.manifest.lock().unwrap() = Some(sign(&key, v, format!("http://{addr}/go"), &server.file));
@@ -177,6 +182,7 @@ async fn rig_with(test: &str, server: Arc<Server>, addr: SocketAddr, manifest_ve
     let mut cfg = Config::new(semver::Version::parse("0.2.0").unwrap(), dir.join("updates"), install);
     cfg.manifest_url = format!("http://{addr}/latest.json");
     cfg.public_key = key.public();
+    tweak(&mut cfg);
     let events = Arc::new(Mutex::new(vec![]));
     let e2 = events.clone();
     let emit: hearth_lib::Emit = Arc::new(move |name, v| {
@@ -451,4 +457,63 @@ async fn a_part_file_from_last_time_is_picked_up() {
     assert_eq!(server.ranges.lock().unwrap()[0], Some("bytes=1000000-".into()));
     let path = installed.lock().unwrap().clone().unwrap();
     assert_eq!(std::fs::read(path).unwrap(), server.file);
+}
+
+/// Like the app: automatic, first check after a short wait, in a room or not.
+async fn auto_rig(test: &str, in_room: Arc<AtomicBool>) -> Rig {
+    let server = server();
+    let addr = serve_on(server.clone(), "127.0.0.1:0".parse().unwrap()).await;
+    rig_tweaked(test, server, addr, Some("0.3.0"), move |cfg| {
+        cfg.auto = true;
+        cfg.first_check = Duration::from_millis(700);
+        cfg.busy = Arc::new(move || in_room.load(Ordering::SeqCst));
+    })
+    .await
+}
+
+#[tokio::test]
+async fn updates_by_itself_without_holding_up_the_start() {
+    let r = auto_rig("auto", Arc::new(AtomicBool::new(false))).await;
+    tokio::spawn(r.up.clone().run());
+    // Opening Hearth doesn't wait on the check: nothing is asked for at first.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(r.phase(), Phase::Checking);
+    assert!(r.server.ranges.lock().unwrap().is_empty());
+    // Then it finds 0.3.0, downloads and installs it with nobody pressing anything.
+    r.installed_ok().await;
+    let phases: Vec<String> = r.events.lock().unwrap().iter().map(|e| e["phase"].as_str().unwrap().to_string()).collect();
+    assert!(phases.iter().any(|p| p == "downloading"), "{phases:?}");
+    assert!(!phases.iter().any(|p| p == "ready"), "nobody was in a room, so no wait: {phases:?}");
+}
+
+#[tokio::test]
+async fn waits_until_nobody_is_in_a_room_before_installing() {
+    let in_room = Arc::new(AtomicBool::new(true));
+    let r = auto_rig("auto-room", in_room.clone()).await;
+    tokio::spawn(r.up.clone().run());
+    let up = r.up.clone();
+    // Downloaded and checked in the background, but not installed mid-video.
+    wait_for("ready", 30, || up.status().phase == Phase::Ready).await;
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    assert!(r.installed.lock().unwrap().is_none(), "never installs while someone is in a room");
+    assert_eq!(r.phase(), Phase::Ready);
+    // Checking again meanwhile doesn't start a second download.
+    assert_eq!(r.up.check().await, Phase::Ready);
+    // They leave the room: it installs.
+    in_room.store(false, Ordering::SeqCst);
+    r.installed_ok().await;
+    assert_eq!(r.server.ranges.lock().unwrap().len(), 1, "downloaded once");
+}
+
+#[tokio::test]
+async fn a_damaged_download_is_tried_again_at_the_next_check() {
+    let r = auto_rig("auto-damaged", Arc::new(AtomicBool::new(false))).await;
+    r.server.corrupt.store(true, Ordering::SeqCst);
+    r.up.check().await; // starts the download by itself
+    let up = r.up.clone();
+    wait_for("failed", 30, || up.status().phase == Phase::Failed).await;
+    assert!(r.installed.lock().unwrap().is_none());
+    r.server.corrupt.store(false, Ordering::SeqCst);
+    r.up.check().await;
+    r.installed_ok().await;
 }

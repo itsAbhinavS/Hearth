@@ -1527,71 +1527,54 @@ svg {
   }
 }
 
-/* ---------- forced update ---------- */
-.update-screen {
-  height: 100%;
-  display: grid;
-  place-items: center;
-  position: relative;
-  background: radial-gradient(ellipse at top, #2b0a0c 0%, var(--bg) 60%);
-}
-.update-card {
-  position: relative;
-  animation: rise 0.45s ease both;
-  width: 540px;
+/* ---------- automatic updates ---------- */
+/* Automatic updates: a small card in the bottom-left corner while one downloads. */
+.update-pill {
+  position: fixed;
+  left: 24px;
+  bottom: 24px;
+  z-index: 92;
+  width: 340px;
   max-width: calc(100% - 48px);
-  padding: 40px 44px 34px;
-  background: rgba(0, 0, 0, 0.75);
-  border-radius: 8px;
+  padding: 14px 16px 13px;
+  border-radius: 12px;
+  background: rgba(24, 24, 24, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(14px) saturate(1.2);
+  box-shadow: 0 16px 50px rgba(0, 0, 0, 0.6);
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6);
+  gap: 9px;
+  animation: slide 0.3s ease;
+  pointer-events: none;
 }
-.update-card h1 {
-  font-size: 26px;
-  font-weight: 700;
-  margin: 6px 0 0;
-}
-.update-sub {
-  margin: 0;
-  color: var(--muted);
-  font-size: 15px;
-  line-height: 1.5;
-}
-.update-sub b {
-  color: var(--text);
-}
-.update-notes {
-  background: var(--bg-2);
-  border-radius: var(--radius);
-  padding: 12px 14px;
+.update-pill-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
   font-size: 14px;
-  line-height: 1.5;
+  min-width: 0;
 }
-.update-notes span {
-  display: block;
-  font-size: 12px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--dim);
-  margin-bottom: 4px;
+.update-pill-head svg {
+  color: var(--red);
+  font-size: 15px;
 }
-.update-notes p {
-  margin: 0;
-  white-space: pre-line;
-  max-height: 120px;
-  overflow: auto;
+.update-pill.ready .update-pill-head svg,
+.update-pill.verifying .update-pill-head svg {
+  color: var(--green);
 }
-.update-progress {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+.update-pill-head b {
+  flex: 1;
+}
+.update-pct {
+  font-size: 13px;
+  font-weight: 700;
+  color: #ddd;
+  font-variant-numeric: tabular-nums;
 }
 .update-bar {
-  height: 8px;
-  border-radius: 4px;
+  height: 6px;
+  border-radius: 3px;
   background: rgba(255, 255, 255, 0.12);
   overflow: hidden;
 }
@@ -1599,7 +1582,7 @@ svg {
   display: block;
   height: 100%;
   background: var(--red);
-  border-radius: 4px;
+  border-radius: 3px;
   transition: width 0.2s linear;
 }
 .update-bar.paused i {
@@ -1609,49 +1592,12 @@ svg {
   background: var(--green);
 }
 .update-line {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  font-size: 13px;
+  font-size: 12px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
-.update-error {
-  margin: 0;
-  color: #ff6b6b;
-  font-size: 14px;
-}
-.update-actions {
-  display: flex;
-  gap: 10px;
-}
-.update-actions:empty {
-  display: none;
-}
-.update-actions .btn {
-  justify-content: center;
-}
-.update-actions .btn.big {
-  flex: 1;
-}
-.update-foot {
-  margin: 0;
-  font-size: 13px;
-  color: var(--dim);
-}
-.update-banner {
-  position: fixed;
-  left: 50%;
-  bottom: 24px;
-  transform: translateX(-50%);
-  z-index: 95;
-  padding: 10px 18px;
-  border-radius: 999px;
-  background: rgba(20, 20, 20, 0.92);
-  border: 1px solid rgba(229, 9, 20, 0.6);
-  font-size: 14px;
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6);
-  pointer-events: none;
+.spin {
+  animation: spin 1.1s linear infinite;
 }
 
 /* ---------- avatars and the profile panel ---------- */

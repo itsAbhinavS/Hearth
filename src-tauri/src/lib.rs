@@ -222,26 +222,12 @@ fn update_check(state: State) {
     state.updater.wake();
 }
 
-// async: runs on Tauri's tokio runtime, which the download task needs.
-#[tauri::command]
-async fn update_download(state: State<'_>) -> CmdResult<()> {
-    state.updater.download();
-    Ok(())
-}
-
-#[tauri::command]
-fn update_pause(state: State) {
-    state.updater.pause();
-}
-
-#[tauri::command]
-fn update_cancel(state: State) {
-    state.updater.cancel();
-}
-
-/// The update checker. Debug builds only check when HEARTH_UPDATE_URL points at a
-/// test server (HEARTH_UPDATE_KEY = its public key), so dev runs never get blocked.
-fn start_updater(app: &tauri::App, dir: &std::path::Path, emit: Emit) -> anyhow::Result<Arc<update::Updater>> {
+/// The update checker, fully automatic: it never holds up opening Hearth, checks a
+/// minute after launch and then every 30 minutes, downloads a new version by itself
+/// and installs it once nobody is in a room. Debug builds only check when
+/// HEARTH_UPDATE_URL points at a test server (HEARTH_UPDATE_KEY = its public key;
+/// HEARTH_UPDATE_FIRST_SECS shortens the first wait).
+fn start_updater(app: &tauri::App, dir: &std::path::Path, emit: Emit, net: Arc<Net>) -> anyhow::Result<Arc<update::Updater>> {
     let handle = app.handle().clone();
     let install: update::Install = Arc::new(move |exe: &std::path::Path| {
         #[cfg(debug_assertions)]
@@ -261,6 +247,10 @@ fn start_updater(app: &tauri::App, dir: &std::path::Path, emit: Emit) -> anyhow:
     let current = app.package_info().version.clone();
     #[allow(unused_mut)]
     let mut cfg = update::Config::new(current, dir.join("updates"), install);
+    cfg.auto = true;
+    cfg.first_check = std::time::Duration::from_secs(60);
+    cfg.recheck = std::time::Duration::from_secs(30 * 60);
+    cfg.busy = Arc::new(move || net.in_room());
     #[cfg(debug_assertions)]
     let enabled = match std::env::var("HEARTH_UPDATE_URL") {
         Ok(url) => {
@@ -270,6 +260,9 @@ fn start_updater(app: &tauri::App, dir: &std::path::Path, emit: Emit) -> anyhow:
             }
             if let Some(secs) = std::env::var("HEARTH_UPDATE_RETRY_SECS").ok().and_then(|s| s.parse().ok()) {
                 cfg.retry_offline = std::time::Duration::from_secs(secs);
+            }
+            if let Some(secs) = std::env::var("HEARTH_UPDATE_FIRST_SECS").ok().and_then(|s| s.parse().ok()) {
+                cfg.first_check = std::time::Duration::from_secs(secs);
             }
             true
         }
@@ -319,7 +312,7 @@ pub fn run() {
             let profile = ProfileStore::open(&dir);
             net.set_name(profile.display_name());
             net.set_avatar(&profile.avatar());
-            let updater = start_updater(app, &dir, emit.clone())?;
+            let updater = start_updater(app, &dir, emit.clone(), net.clone())?;
             remove_unused_videos(net.clone(), emit.clone());
             app.manage(Arc::new(AppState {
                 profile,
@@ -363,9 +356,6 @@ pub fn run() {
             voice_send,
             update_status,
             update_check,
-            update_download,
-            update_pause,
-            update_cancel
         ])
         .run(tauri::generate_context!())
         .expect("error while running Hearth");

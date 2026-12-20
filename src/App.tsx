@@ -11,7 +11,7 @@ import Player from "./screens/Player";
 import { Model, RoomState, SyncController } from "./sync";
 import { VoiceController } from "./voice";
 import { Play, SignIn } from "./icons";
-import UpdateScreen, { updateRequired, useUpdate } from "./components/UpdateScreen";
+import UpdateProgress, { useUpdate } from "./components/UpdateProgress";
 import ProfilePanel from "./components/ProfilePanel";
 
 /** How often the Home screen checks on remembered people. */
@@ -45,14 +45,8 @@ export default function App() {
   const [roomOpened, setRoomOpened] = useState<PartnerView | null>(null);
   /** The video the "Delete …?" pop-up asks about. */
   const [deleting, setDeleting] = useState<MovieInfo | null>(null);
+  // Updates are automatic and never hold up opening Hearth: see UpdateProgress.
   const update = useUpdate();
-  // At launch, wait up to 3 s for the update check so nobody starts something
-  // only to have it cut off by the update screen a moment later.
-  const [checkWaited, setCheckWaited] = useState(false);
-  useEffect(() => {
-    const t = setTimeout(() => setCheckWaited(true), 3000);
-    return () => clearTimeout(t);
-  }, []);
   const wasJoinable = useRef<Record<string, boolean>>({});
   const sessionRef = useRef<Session | null>(null);
   sessionRef.current = session;
@@ -350,17 +344,7 @@ export default function App() {
     watchers[v.movieId!] = (session?.members ?? []).filter((m) => v.members.includes(m.host ? "" : m.id));
   }
 
-  const mustUpdate = updateRequired(update);
-  // A required update blocks everything, except a room that's already going: that
-  // finishes first, and the update screen takes over once they leave.
-  if (mustUpdate && update && !session)
-    return (
-      <>
-        <UpdateScreen status={update} />
-        <WindowControls />
-      </>
-    );
-  if (screen === "loading" || (!checkWaited && (!update || update.phase === "checking")))
+  if (screen === "loading")
     return (
       <>
         <div className="splash" data-tauri-drag-region />
@@ -518,11 +502,8 @@ export default function App() {
         />
       )}
       {profileOpen && <ProfilePanel name={name} avatar={avatar} onSave={saveProfile} onClose={() => setProfileOpen(false)} />}
-      {mustUpdate && session && (
-        <div className="update-banner">
-          Hearth {update?.version} is out and has to be installed. It'll start when you leave the room.
-        </div>
-      )}
+      {/* Out of the way while a video plays; the download carries on regardless. */}
+      {!playing && <UpdateProgress status={update} />}
       <WindowControls />
     </>
   );
