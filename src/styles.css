@@ -542,13 +542,18 @@ p {
   border-radius: 4px;
   overflow: hidden;
   background: var(--bg-2);
-  cursor: pointer;
-  transition: transform 0.25s ease, box-shadow 0.25s ease;
 }
-.card:hover {
-  transform: scale(1.06);
-  z-index: 3;
-  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.7);
+.card.playable {
+  cursor: pointer;
+}
+/* On hover the card stays put; only the picture inside zooms in. */
+.card .card-pic {
+  position: absolute;
+  inset: 0;
+  transition: transform 0.4s ease;
+}
+.card:hover .card-pic {
+  transform: scale(1.08);
 }
 .card img {
   width: 100%;

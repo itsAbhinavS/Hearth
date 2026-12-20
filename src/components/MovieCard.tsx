@@ -39,17 +39,19 @@ type Props = {
 };
 
 export default function MovieCard({ movie, base, watchers, onClick, onDelete }: Props) {
-  const names = watchers?.map((w) => w.name) ?? [];
-  const who = names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+  // Only a card that does something (in a room) shows the play button and a pointer.
+  // No hover tooltip: the name is on the card, cut short with "…" when it's long.
   return (
-    <div className="card" onClick={onClick} title={names.length ? `${movie.title}: ${who} ${names.length === 1 ? "is" : "are"} watching. Click to join.` : movie.title}>
-      {movie.hasThumb && base ? (
-        <img src={`${base}/thumb/${movie.id}`} alt="" draggable={false} />
-      ) : (
-        <div className="poster-fallback">
-          <span className="clip">{movie.title}</span>
-        </div>
-      )}
+    <div className={`card ${onClick ? "playable" : ""}`} onClick={onClick}>
+      <div className="card-pic">
+        {movie.hasThumb && base ? (
+          <img src={`${base}/thumb/${movie.id}`} alt="" draggable={false} />
+        ) : (
+          <div className="poster-fallback">
+            <span className="clip">{movie.title}</span>
+          </div>
+        )}
+      </div>
       {watchers && watchers.length > 0 && (
         <div className="card-live">
           <span className="card-live-faces">
@@ -73,9 +75,11 @@ export default function MovieCard({ movie, base, watchers, onClick, onDelete }: 
           <Trash />
         </button>
       )}
-      <div className="play-hint">
-        <Play />
-      </div>
+      {onClick && (
+        <div className="play-hint">
+          <Play />
+        </div>
+      )}
       <div className="card-info">
         <div className="card-title">{movie.title}</div>
         <div className="card-meta">
