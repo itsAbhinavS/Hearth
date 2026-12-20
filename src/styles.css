@@ -739,14 +739,25 @@ p {
   z-index: 90;
   width: 380px;
   background: #222;
-  border-left: 4px solid var(--red);
-  border-radius: 6px;
-  padding: 18px 20px;
+  border-radius: 10px;
+  /* Room on the left for the red bar: 10px gap + 5px bar + 16px. */
+  padding: 18px 20px 18px 31px;
   display: flex;
   flex-direction: column;
   gap: 12px;
   box-shadow: 0 16px 50px rgba(0, 0, 0, 0.7);
   animation: slide 0.3s ease;
+}
+/* The red accent: a rounded bar inset by the same 10px from the top, left and bottom. */
+.toast::before {
+  content: "";
+  position: absolute;
+  top: 10px;
+  bottom: 10px;
+  left: 10px;
+  width: 5px;
+  border-radius: 3px;
+  background: var(--red);
 }
 .toast .actions {
   display: flex;
