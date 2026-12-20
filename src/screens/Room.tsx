@@ -48,7 +48,6 @@ export default function Room({ me, session, voice, partnerNames, base, movies, o
   const [scrolled, setScrolled] = useState(false);
   const page = useRef<HTMLDivElement>(null);
   const isHost = session.role === "host";
-  const hero = movies.find((m) => m.hasThumb);
   const guests = session.members.filter((m) => !m.host);
   const others = session.members.filter((m) => m.id !== session.you);
   const full = session.members.length >= session.max;
@@ -108,8 +107,8 @@ export default function Room({ me, session, voice, partnerNames, base, movies, o
       </header>
 
       <section
-        className={`hero ${hero && base ? "has-image" : ""}`}
-        style={{ height: "52vh", ...(hero && base ? { backgroundImage: `url(${base}/thumb/${hero.id})` } : {}) }}
+        className="hero"
+        style={{ height: "52vh" }}
       >
         <div className="hero-shade" />
         <div className="hero-content">

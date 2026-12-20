@@ -24,17 +24,12 @@ type Props = {
 import { Broadcast, SignIn } from "../icons";
 
 export default function Home({ name, avatar, onProfile, base, library, partners, onJoinPartner, onForgetPartner, onHost, onJoin, onImported }: Props) {
-  const latest = library.find((m) => m.hasThumb);
   // Only the library panel scrolls; the rest of Home stays put.
   const shelf = useRef<HTMLDivElement>(null);
   return (
     <div className="home">
-      <div
-        className={`hero backdrop ${latest && base ? "has-image" : ""}`}
-        style={latest && base ? { backgroundImage: `url(${base}/thumb/${latest.id})` } : undefined}
-      >
-        <div className="hero-shade" />
-      </div>
+      {/* Always Hearth's red glow, never a frame from a video. */}
+      <div className="hero backdrop" />
 
       <header className="topbar" data-tauri-drag-region>
         <Logo />
