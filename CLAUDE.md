@@ -26,7 +26,7 @@ Desktop app for friends and family in different places to watch videos (movies, 
 - No emoji or Unicode symbols used as icons (▶, ❚❚, ⛶, 🎙️ and so on).
 - Two things aren't Phosphor. One is Hearth's own heart shield (vector in `src-tauri/app-icon.svg`, traced from `app-icon.png`), drawn beside the wordmark by `src/components/Logo.tsx`. Use `<Logo />` wherever the name appears.
 - The other is the three window buttons in `WindowControls.tsx`. They copy Windows' hairline minimize / maximize / restore / close glyphs, which Phosphor's fill weight can't draw.
-- The app icon (exe, taskbar, Start menu, installer) is the red heart shield in `src-tauri/app-icon.png` (1024 px, transparent). After changing it run `npx tauri icon src-tauri/app-icon.png`, delete the `icons/android` and `icons/ios` folders it adds (Hearth is desktop only), and `touch src-tauri/build.rs` before building, or Cargo keeps the old icon inside `hearth.exe`.
+- The app icon (exe, taskbar, Start menu, installer) is `src-tauri/app-icon.png` (1024 px): the red heart shield with a soft red glow on a dark rounded tile. After changing it run `npx tauri icon src-tauri/app-icon.png`, delete the `icons/android` and `icons/ios` folders it adds (Hearth is desktop only), and `touch src-tauri/build.rs` before building, or Cargo keeps the old icon inside `hearth.exe`.
 - To find an icon, search phosphoricons.com and use its PascalCase name, e.g. `Play`, `Microphone`, `CornersOut`.
 
 ## Wording
