@@ -24,7 +24,7 @@ Desktop app for friends and family in different places to watch videos (movies, 
 - Import icons only from `src/icons.ts`, never straight from the package. To use a new icon, add it to the export list in `src/icons.ts` first.
 - `src/main.tsx` wraps the app in an `IconContext` with `weight: "fill"`, size `1.15em` and `currentColor`, so icons take on the text size and colour around them. Don't pass `weight` to individual icons.
 - No emoji or Unicode symbols used as icons (▶, ❚❚, ⛶, 🎙️ and so on).
-- The one non-Phosphor graphic is Hearth's own flame mark (from `src-tauri/app-icon.svg`), drawn beside the wordmark by `src/components/Logo.tsx`. Use `<Logo />` wherever the name appears.
+- The one non-Phosphor graphic is Hearth's own heart shield (vector in `src-tauri/app-icon.svg`, traced from `app-icon.png`), drawn beside the wordmark by `src/components/Logo.tsx`. Use `<Logo />` wherever the name appears.
 - The app icon (exe, taskbar, Start menu, installer) is the red heart shield in `src-tauri/app-icon.png` (1024 px, transparent). After changing it run `npx tauri icon src-tauri/app-icon.png`, delete the `icons/android` and `icons/ios` folders it adds (Hearth is desktop only), and `touch src-tauri/build.rs` before building, or Cargo keeps the old icon inside `hearth.exe`.
 - To find an icon, search phosphoricons.com and use its PascalCase name, e.g. `Play`, `Microphone`, `CornersOut`.
 
