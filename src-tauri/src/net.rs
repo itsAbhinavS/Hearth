@@ -60,7 +60,8 @@ pub const ALPN: &[u8] = b"hearth/1";
 pub const PRESENCE_ALPN: &[u8] = b"hearth/presence/1";
 /// 2: invites with a room secret instead of 6-digit codes, reconnecting guests.
 /// 3: rooms with several guests (member lists, relayed voice with a speaker byte).
-const PROTOCOL_VERSION: u32 = 3;
+/// 4: avatars, and renaming while in a room.
+const PROTOCOL_VERSION: u32 = 4;
 /// Most people in one room, the host included. Everyone downloads from the host,
 /// so its upload is the limit: 4 guests streaming a ~5 Mbps video need ~20 Mbps up,
 /// which home fibre handles. More than that starts to stall on ordinary connections.
@@ -83,6 +84,9 @@ const ANSWER_TIMEOUT: Duration = Duration::from_secs(90);
 enum Ctrl {
     Hello {
         name: String,
+        /// "style:seed" (see clean_avatar), or empty for the first letter of the name.
+        #[serde(default)]
+        avatar: String,
         version: u32,
         /// The room secret from the invite, hex. Not needed by remembered people.
         #[serde(default)]
@@ -99,6 +103,8 @@ enum Ctrl {
     Library { library: Vec<MovieSummary> },
     /// Host to guests: who's in the room, whenever that changes.
     Members { members: Vec<Member> },
+    /// Guest to host: I renamed myself or picked another avatar.
+    Profile { name: String, avatar: String },
     Sync { data: Value },
     Ping,
     Bye,
@@ -117,6 +123,8 @@ enum Req {
 #[serde(rename_all = "camelCase")]
 struct Presence {
     name: String,
+    #[serde(default)]
+    avatar: String,
     hosting: bool,
     /// Already in a session with someone.
     busy: bool,
@@ -128,6 +136,8 @@ struct Presence {
 pub struct Member {
     pub id: String,
     pub name: String,
+    #[serde(default)]
+    pub avatar: String,
     pub host: bool,
     pub online: bool,
     /// Their connection dropped; the host is keeping their seat.
@@ -141,6 +151,7 @@ pub struct Member {
 pub struct PartnerStatus {
     pub id: String,
     pub name: String,
+    pub avatar: String,
     pub online: bool,
     pub hosting: bool,
     pub busy: bool,
@@ -166,6 +177,7 @@ impl Peer {
 /// A guest's place in the room. `peer` is None while they're reconnecting.
 struct Seat {
     name: String,
+    avatar: String,
     slot: u8,
     peer: Option<Peer>,
     lost_at: Option<Instant>,
@@ -245,6 +257,7 @@ pub struct Net {
     endpoint: Endpoint,
     partners: Partners,
     my_name: Mutex<String>,
+    my_avatar: Mutex<String>,
     session: tokio::sync::Mutex<Session>,
     /// Bumped whenever a session starts or ends, so stale tasks know to quit.
     epoch: AtomicU64,
@@ -305,6 +318,7 @@ impl Net {
             endpoint: endpoint.clone(),
             partners: Partners::open(dir),
             my_name: Mutex::new("Someone".into()),
+            my_avatar: Mutex::new(String::new()),
             session: tokio::sync::Mutex::new(Session::Idle),
             epoch: AtomicU64::new(0),
             epoch_changed: Notify::new(),
@@ -345,8 +359,33 @@ impl Net {
         *self.my_name.lock().unwrap() = name;
     }
 
+    pub fn set_avatar(&self, avatar: &str) {
+        *self.my_avatar.lock().unwrap() = clean_avatar(avatar);
+    }
+
     fn name(&self) -> String {
         self.my_name.lock().unwrap().clone()
+    }
+
+    fn avatar(&self) -> String {
+        self.my_avatar.lock().unwrap().clone()
+    }
+
+    /// The user renamed themselves or picked another avatar: everyone in the room
+    /// sees it straight away (the host tells the guests, a guest tells the host).
+    pub async fn profile_changed(&self) {
+        let (name, avatar) = (self.name(), self.avatar());
+        let mut s = self.session.lock().await;
+        match &mut *s {
+            Session::Hosting { my_name, .. } => {
+                *my_name = name;
+                self.members_changed(&s);
+            }
+            Session::Guest { peer: Some(p), .. } => {
+                let _ = p.tx.send(Ctrl::Profile { name, avatar });
+            }
+            _ => {}
+        }
     }
 
     fn epoch(&self) -> u64 {
@@ -449,10 +488,11 @@ impl Net {
     async fn handle_incoming(self: &Arc<Self>, conn: Connection) -> Result<()> {
         let (send, mut recv) = tokio::time::timeout(Duration::from_secs(10), conn.accept_bi()).await??;
         let hello = tokio::time::timeout(Duration::from_secs(10), read_json::<Ctrl>(&mut recv, MAX_CONTROL_FRAME)).await??;
-        let Ctrl::Hello { name, version, secret } = hello else {
+        let Ctrl::Hello { name, avatar, version, secret } = hello else {
             bail!("expected hello");
         };
         let name = clean_name(&name);
+        let avatar = clean_avatar(&avatar);
         let who = conn.remote_id();
         let remembered = self.partners.is_trusted(&who);
         let shown_secret = secret.as_deref().and_then(parse_secret);
@@ -557,7 +597,13 @@ impl Net {
                     };
                     seats.insert(
                         who,
-                        Seat { name: name.clone(), slot, peer: Some(Peer { conn: conn.clone(), tx: tx.clone(), mute: mute.clone() }), lost_at: None },
+                        Seat {
+                            name: name.clone(),
+                            avatar: avatar.clone(),
+                            slot,
+                            peer: Some(Peer { conn: conn.clone(), tx: tx.clone(), mute: mute.clone() }),
+                            lost_at: None,
+                        },
                     );
                     (my_name.clone(), slot)
                 }
@@ -642,6 +688,7 @@ impl Net {
                     .map(|(id, st)| Member {
                         id: id.to_string(),
                         name: st.name.clone(),
+                        avatar: st.avatar.clone(),
                         host: false,
                         online: st.peer.is_some(),
                         reconnecting: st.peer.is_none(),
@@ -651,7 +698,15 @@ impl Net {
                 list.sort_by_key(|m| m.slot);
                 list.insert(
                     0,
-                    Member { id: self.endpoint.id().to_string(), name: my_name.clone(), host: true, online: true, reconnecting: false, slot: 0 },
+                    Member {
+                        id: self.endpoint.id().to_string(),
+                        name: my_name.clone(),
+                        avatar: self.avatar(),
+                        host: true,
+                        online: true,
+                        reconnecting: false,
+                        slot: 0,
+                    },
                 );
                 list
             }
@@ -735,7 +790,8 @@ impl Net {
     }
 
     async fn join_with(self: &Arc<Self>, host: EndpointId, secret: Option<Secret>, my_name: String, epoch: u64) -> Result<JoinInfo> {
-        let link = match self.connect_to_host(host, secret, &my_name, epoch, true).await {
+        self.set_name(my_name);
+        let link = match self.connect_to_host(host, secret, epoch, true).await {
             Ok(l) => l,
             // Unwrap our own refusal type so the UI shows just the reason.
             Err(e) => match e.downcast_ref::<Refused>() {
@@ -769,12 +825,13 @@ impl Net {
         self.spawn_voice_reader(link.peer.conn.clone(), epoch, None);
         let net = self.clone();
         let host_name = link.host_name.clone();
-        tokio::spawn(async move { net.guest_loop(host, host_name, my_name, epoch, link.peer, link.recv).await });
+        tokio::spawn(async move { net.guest_loop(host, host_name, epoch, link.peer, link.recv).await });
         Ok(JoinInfo { host_name: link.host_name })
     }
 
     /// Connect, say hello and wait for the host's answer.
-    async fn connect_to_host(&self, host: EndpointId, secret: Option<Secret>, my_name: &str, epoch: u64, first: bool) -> Result<Link> {
+    /// Uses the name and avatar as they are now, so a rename survives a reconnect.
+    async fn connect_to_host(&self, host: EndpointId, secret: Option<Secret>, epoch: u64, first: bool) -> Result<Link> {
         let conn = self
             .unless_superseded(epoch, async {
                 tokio::time::timeout(CONNECT_TIMEOUT, self.endpoint.connect(host, ALPN))
@@ -788,7 +845,8 @@ impl Net {
             let mute = Arc::new(AtomicBool::new(false));
             let tx = spawn_writer(send, mute.clone());
             let _ = tx.send(Ctrl::Hello {
-                name: my_name.to_string(),
+                name: self.name(),
+                avatar: self.avatar(),
                 version: PROTOCOL_VERSION,
                 secret: secret.map(|s| hex(&s)),
             });
@@ -829,7 +887,7 @@ impl Net {
 
     /// Runs for the whole time we're a guest: reads the host's messages and, if the
     /// connection drops, keeps trying to get back in.
-    async fn guest_loop(self: Arc<Self>, host: EndpointId, host_name: String, my_name: String, epoch: u64, mut peer: Peer, mut recv: RecvStream) {
+    async fn guest_loop(self: Arc<Self>, host: EndpointId, host_name: String, epoch: u64, mut peer: Peer, mut recv: RecvStream) {
         loop {
             let end = self.read_control(recv, &peer.mute, None).await;
             peer.conn.close(0u32.into(), b"bye");
@@ -856,7 +914,7 @@ impl Net {
 
             let started = Instant::now();
             let link = loop {
-                match self.connect_to_host(host, secret, &my_name, epoch, false).await {
+                match self.connect_to_host(host, secret, epoch, false).await {
                     Ok(link) => break link,
                     Err(e) if self.epoch() != epoch => return tracing::debug!("reconnect stopped: {e:#}"),
                     Err(e) if e.downcast_ref::<Refused>().is_some() => {
@@ -1287,12 +1345,32 @@ impl Net {
                     let members: Vec<Member> = members
                         .into_iter()
                         .take(MAX_PEOPLE)
-                        .map(|m| Member { name: clean_name(&m.name), ..m })
+                        .map(|m| Member { name: clean_name(&m.name), avatar: clean_avatar(&m.avatar), ..m })
                         .collect();
                     if let Session::Guest { members: mine, .. } = &mut *self.session.lock().await {
                         mine.clone_from(&members);
                     }
                     self.emit_members(&members);
+                }
+                Ctrl::Profile { name, avatar } => {
+                    let Some(who) = from else { continue };
+                    let mut s = self.session.lock().await;
+                    let changed = match &mut *s {
+                        Session::Hosting { seats, .. } => match seats.get_mut(&who) {
+                            Some(st) => {
+                                st.name = clean_name(&name);
+                                st.avatar = clean_avatar(&avatar);
+                                true
+                            }
+                            None => false,
+                        },
+                        _ => false,
+                    };
+                    if changed {
+                        self.members_changed(&s);
+                        drop(s);
+                        self.partners.update_name(&who, &clean_name(&name));
+                    }
                 }
                 Ctrl::Library { library } => {
                     if let Session::Guest { remote, .. } = &mut *self.session.lock().await {
@@ -1415,6 +1493,7 @@ impl Net {
         };
         Presence {
             name: self.name(),
+            avatar: self.avatar(),
             hosting,
             busy,
         }
@@ -1431,6 +1510,7 @@ impl Net {
         let mut status = PartnerStatus {
             id: p.id.clone(),
             name: p.name.clone(),
+            avatar: String::new(),
             online: false,
             hosting: false,
             busy: false,
@@ -1448,6 +1528,7 @@ impl Net {
             if let Ok(Ok(theirs)) = tokio::time::timeout(Duration::from_secs(8), check).await {
                 self.partners.update_name(&id, &theirs.name);
                 status.name = clean_name(&theirs.name);
+                status.avatar = clean_avatar(&theirs.avatar);
                 status.online = true;
                 status.hosting = theirs.hosting;
                 status.busy = theirs.busy;
@@ -1474,6 +1555,7 @@ impl Net {
             json!(PartnerStatus {
                 id: id.to_string(),
                 name: clean_name(&theirs.name),
+                avatar: clean_avatar(&theirs.avatar),
                 online: true,
                 hosting: theirs.hosting,
                 busy: theirs.busy,
@@ -1508,6 +1590,22 @@ fn clean_name(name: &str) -> String {
         "Someone".into()
     } else {
         s.to_string()
+    }
+}
+
+/// Avatars are "style:seed", drawn on each computer with DiceBear (src/avatar.ts).
+/// Anything else from the other computer becomes "" (the first letter of the name).
+pub fn clean_avatar(avatar: &str) -> String {
+    const STYLES: [&str; 5] = ["bears", "cats", "dogs", "jonna-kids", "sprouts"];
+    let ok = avatar.split_once(':').is_some_and(|(style, seed)| {
+        STYLES.contains(&style)
+            && (1..=24).contains(&seed.len())
+            && seed.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    });
+    if ok {
+        avatar.to_string()
+    } else {
+        String::new()
     }
 }
 
@@ -1615,6 +1713,15 @@ mod tests {
         assert!(!is_video_id("../../etc/passwd"));
         assert!(!is_video_id(&format!("{}/x", "a".repeat(62))));
         assert!(!is_video_id(""));
+    }
+
+    #[test]
+    fn avatars_are_checked() {
+        assert_eq!(clean_avatar("bears:abc-12_X"), "bears:abc-12_X");
+        assert_eq!(clean_avatar("jonna-kids:k9"), "jonna-kids:k9");
+        for bad in ["", "bears", "bears:", "lorelei:abc", "bears:a b", "bears:<svg>", "cats:aaaaaaaaaaaaaaaaaaaaaaaaa", "http://x:y"] {
+            assert_eq!(clean_avatar(bad), "", "{bad:?}");
+        }
     }
 
     #[test]

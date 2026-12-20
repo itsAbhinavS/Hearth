@@ -12,10 +12,13 @@ export type MovieInfo = {
 };
 
 /** A remembered person, as last checked. */
-export type PartnerStatus = { id: string; name: string; online: boolean; hosting: boolean; busy: boolean };
+export type PartnerStatus = { id: string; name: string; avatar: string; online: boolean; hosting: boolean; busy: boolean };
+
+/** Your name and avatar ("style:seed", or "" for the first letter; see avatar.ts). */
+export type Profile = { name: string | null; avatar: string | null };
 
 /** Someone in the room. */
-export type Member = { id: string; name: string; host: boolean; online: boolean; reconnecting: boolean; slot: number };
+export type Member = { id: string; name: string; avatar: string; host: boolean; online: boolean; reconnecting: boolean; slot: number };
 export type Members = { members: Member[]; you: string; max: number };
 
 export type BufferStatus = { ahead: number; progress: number };
@@ -33,8 +36,8 @@ export type UpdateStatus = {
 };
 
 export const api = {
-  getProfile: () => invoke<string | null>("get_profile"),
-  setProfile: (name: string) => invoke<void>("set_profile", { name }),
+  getProfile: () => invoke<Profile>("get_profile"),
+  setProfile: (name: string, avatar: string) => invoke<void>("set_profile", { name, avatar }),
   streamBase: () => invoke<string>("stream_base"),
   library: () => invoke<MovieInfo[]>("library_list"),
   importMovie: (path: string) => invoke<MovieInfo>("library_import", { path }),

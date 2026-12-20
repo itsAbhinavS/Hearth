@@ -606,3 +606,54 @@ async fn downloads_refuse_bad_ids() {
     let e = guest.net.ensure_download(&"a".repeat(64)).await.unwrap_err().to_string();
     assert!(e.contains("doesn't have this video"), "{e}");
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 6)]
+async fn renames_and_avatars_reach_everyone() {
+    // Meera picked a cat before joining: everyone sees it from the start.
+    let host = app("profile", "Abhinav").await;
+    let inv = host.net.host("Abhinav".into()).await.unwrap();
+    auto_answer(&host, true, false, Duration::ZERO);
+    let meera = app("profile", "Meera").await;
+    meera.net.set_avatar("cats:m33ra");
+    meera.net.join(&inv, "Meera".into()).await.unwrap();
+    let riya = app("profile", "Riya").await;
+    riya.net.join(&inv, "Riya".into()).await.unwrap();
+    let avatar_of = |list: &[Value], name: &str| {
+        list.iter().find(|m| m["name"] == name).map(|m| m["avatar"].as_str().unwrap_or("").to_string())
+    };
+    for a in [&host, &meera, &riya] {
+        a.wait_members(|l| l.len() == 3 && avatar_of(l, "Meera").as_deref() == Some("cats:m33ra"), SHORT).await;
+    }
+
+    // Riya renames herself and picks a dog, in the middle of the session.
+    riya.net.set_name("Riya S".into());
+    riya.net.set_avatar("dogs:r1");
+    riya.net.profile_changed().await;
+    for a in [&host, &meera, &riya] {
+        a.wait_members(|l| avatar_of(l, "Riya S").as_deref() == Some("dogs:r1") && !names(l).contains(&"Riya".to_string()), SHORT)
+            .await;
+    }
+
+    // The host does the same.
+    host.net.set_name("Abhi".into());
+    host.net.set_avatar("bears:a1");
+    host.net.profile_changed().await;
+    for a in [&host, &meera, &riya] {
+        a.wait_members(|l| l[0]["name"] == "Abhi" && l[0]["avatar"] == "bears:a1", SHORT).await;
+    }
+    assert!(host.state().await.contains("Riya S"));
+
+    // Junk from a modified app never reaches anyone: it becomes the plain letter.
+    meera.net.set_avatar("<svg onload=x>:1");
+    meera.net.profile_changed().await;
+    for a in [&host, &riya] {
+        a.wait_members(|l| avatar_of(l, "Meera").as_deref() == Some(""), SHORT).await;
+    }
+
+    // A new name survives a reconnect (the hello carries the current one).
+    riya.net.debug_break_connection().await;
+    riya.wait_any("connection", |v| v["state"] == "connected", LONG).await;
+    host.wait_members(|l| l.len() == 3 && l.iter().all(|m| m["online"] == true), LONG).await;
+    let list = host.wait_members(|l| avatar_of(l, "Riya S").is_some(), SHORT).await;
+    assert_eq!(avatar_of(&list, "Riya S").as_deref(), Some("dogs:r1"));
+}

@@ -46,14 +46,17 @@ fn data_dir(app: &tauri::App) -> PathBuf {
 }
 
 #[tauri::command]
-fn get_profile(state: State) -> Option<String> {
-    state.profile.name()
+fn get_profile(state: State) -> profile::Profile {
+    state.profile.profile()
 }
 
+/// Rename and/or pick an avatar. Anyone in the room sees it at once.
 #[tauri::command]
-fn set_profile(state: State, name: String) -> CmdResult<()> {
-    state.profile.set_name(&name).map_err(err)?;
+async fn set_profile(state: State<'_>, name: String, avatar: String) -> CmdResult<()> {
+    state.profile.set(&name, &avatar).map_err(err)?;
     state.net.set_name(state.profile.display_name());
+    state.net.set_avatar(&state.profile.avatar());
+    state.net.profile_changed().await;
     Ok(())
 }
 
@@ -273,6 +276,7 @@ pub fn run() {
             })?;
             let profile = ProfileStore::open(&dir);
             net.set_name(profile.display_name());
+            net.set_avatar(&profile.avatar());
             let updater = start_updater(app, &dir, emit.clone())?;
             app.manage(Arc::new(AppState {
                 profile,

@@ -35,6 +35,7 @@ type Props = {
   onPick: (m: MovieInfo) => void;
   onImported: () => void;
   onLeave: () => void;
+  onProfile: () => void;
 };
 
 /** "Meera", "Meera and Riya", "Meera, Riya and Kabir" */
@@ -42,7 +43,7 @@ export function listNames(names: string[]) {
   return names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
 
-export default function Room({ me, session, voice, partnerNames, base, movies, onPick, onImported, onLeave }: Props) {
+export default function Room({ me, session, voice, partnerNames, base, movies, onPick, onImported, onLeave, onProfile }: Props) {
   const [copied, setCopied] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const page = useRef<HTMLDivElement>(null);
@@ -91,12 +92,13 @@ export default function Room({ me, session, voice, partnerNames, base, movies, o
         </div>
         <div className="topbar-right" data-tauri-drag-region>
           {session.reconnecting && <span className="muted reconnecting">Reconnecting…</span>}
-          {session.members.length > 1 ? (
-            <People members={session.members} you={session.you} voice={voice} max={session.max} />
-          ) : (
+          {session.members.length <= 1 && (
             <span className="muted" style={{ fontSize: 13 }}>
               {isHost ? "Waiting for someone to join…" : "Connecting…"}
             </span>
+          )}
+          {session.members.length > 0 && (
+            <People members={session.members} you={session.you} voice={voice} max={session.members.length > 1 ? session.max : undefined} onMe={onProfile} />
           )}
           {voice && others.some((m) => m.online) && <VoiceButton voice={voice} />}
           <button className="btn ghost small" onClick={onLeave}>

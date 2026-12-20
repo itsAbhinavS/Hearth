@@ -1497,3 +1497,150 @@ svg {
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6);
   pointer-events: none;
 }
+
+/* ---------- avatars and the profile panel ---------- */
+.avatar.pic {
+  background: transparent;
+}
+.avatar-img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  border-radius: inherit;
+  pointer-events: none;
+}
+button.me-chip {
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  padding: 4px 8px 4px 4px;
+  margin-right: -8px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+button.me-chip:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+.modal-back.frosted {
+  background: rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(14px) saturate(1.1);
+}
+.profile-panel {
+  width: 500px;
+  padding: 30px 32px 28px;
+  gap: 18px;
+  background: rgba(24, 24, 24, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  animation: rise 0.25s ease both;
+}
+.profile-head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.avatar.profile-preview,
+.avatar.welcome-preview {
+  width: 72px;
+  height: 72px;
+  flex: none;
+  font-size: 32px;
+  border-radius: 8px;
+}
+.profile-name {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.profile-name span,
+.welcome-label {
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--dim);
+}
+.profile-note {
+  margin: -4px 0 0;
+  font-size: 13px;
+  color: var(--dim);
+}
+/* One scrolling panel: Shuffle, the letter, then every style mixed together. */
+.avatar-picker {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 8px;
+  max-height: 236px;
+  overflow-y: auto;
+  padding: 10px;
+  margin: 0 -2px;
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 10px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.25) transparent;
+}
+.avatar-option {
+  aspect-ratio: 1;
+  border: 0;
+  padding: 0;
+  border-radius: 8px;
+  background: var(--bg-3);
+  cursor: pointer;
+  overflow: hidden;
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+  transition: transform 0.12s, outline-color 0.12s;
+  display: grid;
+  place-items: center;
+  color: #fff;
+}
+.avatar-option:hover {
+  transform: scale(1.05);
+}
+.avatar-option.on {
+  outline-color: #fff;
+}
+.avatar-option img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  animation: fade 0.25s;
+}
+.avatar-option.letter {
+  background: var(--red);
+  font-size: 26px;
+  font-weight: 800;
+}
+.avatar-option.shuffle {
+  font-size: 22px;
+  color: var(--muted);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px dashed rgba(255, 255, 255, 0.2);
+}
+.avatar-option.shuffle:hover {
+  color: #fff;
+}
+.welcome-card.with-avatar {
+  width: 560px;
+}
+.welcome-name {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.welcome-name .input {
+  flex: 1;
+}
+.welcome-avatar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.people .avatar.pic {
+  padding: 0;
+}

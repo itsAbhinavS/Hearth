@@ -5,9 +5,12 @@ import MovieCard from "../components/MovieCard";
 import ImportZone from "../components/ImportZone";
 import Partners, { PartnerView } from "../components/Partners";
 import OverlayScrollbar from "../components/OverlayScrollbar";
+import { AvatarBox } from "../components/AvatarPicker";
 
 type Props = {
   name: string;
+  avatar: string;
+  onProfile: () => void;
   base: string;
   library: MovieInfo[];
   partners: PartnerView[];
@@ -20,7 +23,7 @@ type Props = {
 
 import { Broadcast, SignIn } from "../icons";
 
-export default function Home({ name, base, library, partners, onJoinPartner, onForgetPartner, onHost, onJoin, onImported }: Props) {
+export default function Home({ name, avatar, onProfile, base, library, partners, onJoinPartner, onForgetPartner, onHost, onJoin, onImported }: Props) {
   const latest = library.find((m) => m.hasThumb);
   // Only the library panel scrolls; the rest of Home stays put.
   const shelf = useRef<HTMLDivElement>(null);
@@ -36,10 +39,10 @@ export default function Home({ name, base, library, partners, onJoinPartner, onF
       <header className="topbar" data-tauri-drag-region>
         <Logo />
         <div className="topbar-right" data-tauri-drag-region>
-          <span className="me-chip">
-            <span className="avatar">{name.charAt(0).toUpperCase()}</span>
+          <button className="me-chip" onClick={onProfile} title="Change your name or avatar">
+            <AvatarBox avatar={avatar} name={name} />
             {name}
-          </span>
+          </button>
         </div>
       </header>
 

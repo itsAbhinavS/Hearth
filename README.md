@@ -90,7 +90,9 @@ Netflix-inspired dark cinema look, but with Hearth's own identity (no Netflix lo
 - Background `#141414`, accent red `#E50914`, white text, **Inter** font.
 - **HEARTH** wordmark in red.
 - Screens:
-  1. **Welcome**: a one-line intro, then "What should we call you?"
+  1. **Welcome**: a one-line intro, then "What should we call you?" with the avatar panel on the same page.
+  - **Profile**: click your own name or avatar (on Home, in the room or in the player) for a small pop-up over a frosted backdrop: rename yourself or pick another avatar. Everyone in the room sees it at once.
+  - **Avatars**: one scrolling panel under the name. Shuffle comes first, then the first letter of your name (the default), then bears, cats, dogs, kids and sprouts all mixed together. They come from [DiceBear](https://www.dicebear.com)'s "For kids" styles (Bears, Cats, Dogs, Jonna Kids, Sprouts, all CC0 1.0 by DiceBear) and are drawn on each computer from a short `style:seed`, so nothing is downloaded and only that text is sent to the others.
   2. **Home**: big **Host** and **Join** buttons.
   3. **Room**: top bar with host and guest names and online dots, library as poster rows with Ready / Partial / Not downloaded tags, drag-and-drop to import.
   4. **Player**: full screen, custom red controls, everyone's avatars and mic state, the shared loading overlay.
@@ -202,10 +204,10 @@ HEARTH_TEST_VIDEOS="C:/videos/sample.mkv" cargo test -- --nocapture
 Working:
 
 - Custom window frame: no Windows title bar, Hearth's own top bar is the drag area with its own minimize / maximize / close (they fade out with the player controls during a video), a slim floating scrollbar inset from the window edge (drag it or click the track), top bar turns solid on scroll
-- One-line intro and name screen on first launch, Netflix-style home, library with posters and Ready / Partial / Not downloaded tags
+- One-line intro and name screen with an avatar picker on first launch, profile pop-up to rename yourself or change avatar at any time (shown to everyone in the room straight away), Netflix-style home, library with posters and Ready / Partial / Not downloaded tags
 - Import by drag and drop or file picker, ffmpeg conversion (remux when possible, GPU encode otherwise), BLAKE3 video ID
 - Host with an invite (endpoint ID + room secret), join, host approval, online / offline status, "host ended the session"
-- Failure handling, tested with real connections over the internet (`tests/scenarios.rs`): forged and old invites, a full room (5 people) and a sixth person, four people asking at the same moment, two people waiting for the last place, one guest dropping while the others carry on, a guest who never comes back, messages and voice reaching exactly the right people, cancelling while the host decides, double clicks on Host and Join, broken and silent connections that reconnect by themselves, the host closing the room or vanishing, and downloads cut off twice that still finish byte-identical (`tests/resume_download.rs`)
+- Failure handling, tested with real connections over the internet (`tests/scenarios.rs`): forged and old invites, a full room (5 people) and a sixth person, four people asking at the same moment, two people waiting for the last place, one guest dropping while the others carry on, a guest who never comes back, messages and voice reaching exactly the right people, renames and avatars reaching everyone mid-session and after a reconnect, cancelling while the host decides, double clicks on Host and Join, broken and silent connections that reconnect by themselves, the host closing the room or vanishing, and downloads cut off twice that still finish byte-identical (`tests/resume_download.rs`)
 - Sync tested under bad networks (`src/sync.test.ts`, `npm test`): skewed clocks, delay and jitter, lost messages, dropouts, everyone clicking at the same instant in rooms of up to 5, a guest dropping or leaving while the room waits, plus 40 random rooms (`FUZZ_SEEDS=300 npm test` for more)
 - Same video ID on the guest's side = no download again, partial downloads resume
 - Play while downloading (playhead first, background fill, every chunk verified)

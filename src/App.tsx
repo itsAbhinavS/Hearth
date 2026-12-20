@@ -11,6 +11,7 @@ import { Model, SyncController } from "./sync";
 import { VoiceController } from "./voice";
 import { Play, SignIn } from "./icons";
 import UpdateScreen, { updateRequired, useUpdate } from "./components/UpdateScreen";
+import ProfilePanel from "./components/ProfilePanel";
 
 /** How often the Home screen checks on remembered people. */
 const PARTNER_CHECK_MS = 15000;
@@ -22,6 +23,8 @@ export default function App() {
   const [screen, setScreen] = useState<Screen>("loading");
   const [modal, setModal] = useState<Modal>(null);
   const [name, setName] = useState("");
+  const [avatar, setAvatar] = useState("");
+  const [profileOpen, setProfileOpen] = useState(false);
   const [base, setBase] = useState("");
   const [library, setLibrary] = useState<MovieInfo[]>([]);
   const [remote, setRemote] = useState<MovieInfo[]>([]);
@@ -66,7 +69,7 @@ export default function App() {
         setPartners((old) =>
           list.map(
             (p) =>
-              old.find((o) => o.id === p.id) ?? { id: p.id, name: p.name, online: false, hosting: false, busy: false, checked: false },
+              old.find((o) => o.id === p.id) ?? { id: p.id, name: p.name, avatar: "", online: false, hosting: false, busy: false, checked: false },
           ),
         ),
       ),
@@ -91,7 +94,8 @@ export default function App() {
     api.streamBase().then(setBase);
     refreshLibrary();
     loadPartners();
-    api.getProfile().then((n) => {
+    api.getProfile().then(({ name: n, avatar: a }) => {
+      setAvatar(a ?? "");
       if (n) {
         setName(n);
         setScreen("home");
@@ -265,10 +269,17 @@ export default function App() {
       .catch(() => {});
   }
 
-  async function saveName(n: string) {
-    await api.setProfile(n);
+  async function saveName(n: string, a: string) {
+    await api.setProfile(n, a);
     setName(n);
+    setAvatar(a);
     setScreen("home");
+  }
+
+  async function saveProfile(n: string, a: string) {
+    await api.setProfile(n, a);
+    setName(n);
+    setAvatar(a);
   }
 
   function hosted(invite: string) {
@@ -366,10 +377,13 @@ export default function App() {
           onPick={pick}
           onImported={refreshLibrary}
           onLeave={leave}
+          onProfile={() => setProfileOpen(true)}
         />
       ) : (
         <Home
           name={name}
+          avatar={avatar}
+          onProfile={() => setProfileOpen(true)}
           base={base}
           library={library}
           partners={partners}
@@ -422,6 +436,7 @@ export default function App() {
           members={session.members}
           you={session.you}
           onClose={closePlayer}
+          onProfile={() => setProfileOpen(true)}
         />
       )}
       {invite && (
@@ -463,6 +478,7 @@ export default function App() {
         </Toast>
       )}
       {notice && !invite && <Toast>{notice}</Toast>}
+      {profileOpen && <ProfilePanel name={name} avatar={avatar} onSave={saveProfile} onClose={() => setProfileOpen(false)} />}
       {mustUpdate && session && (
         <div className="update-banner">
           Hearth {update?.version} is out and has to be installed. It'll start when you leave the room.

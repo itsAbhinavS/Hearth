@@ -27,6 +27,7 @@ type Props = {
   you: string;
   hostName: string;
   onClose: () => void;
+  onProfile: () => void;
 };
 
 function fmt(t: number) {
@@ -38,7 +39,7 @@ function fmt(t: number) {
   return (h ? `${h}:` : "") + `${mm}:${String(s).padStart(2, "0")}`;
 }
 
-export default function Player({ movie, base, ctrl, voice, members, you, hostName, onClose }: Props) {
+export default function Player({ movie, base, ctrl, voice, members, you, hostName, onClose, onProfile }: Props) {
   const video = useRef<HTMLVideoElement>(null);
   const [model, setModel] = useState<Model>(ctrl.model);
   const [time, setTime] = useState(0);
@@ -275,7 +276,7 @@ export default function Player({ movie, base, ctrl, voice, members, you, hostNam
         </div>
         {members.length > 1 && (
           <div className="player-people">
-            <People members={members} you={you} voice={voice} />
+            <People members={members} you={you} voice={voice} onMe={onProfile} />
             {voice && members.some((m) => m.id !== you && m.online) && (
               <>
                 <span className="panel-divider" />

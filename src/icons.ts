@@ -27,6 +27,7 @@ export {
   SpeakerHigh,
   SpeakerLow,
   SpeakerX,
+  Shuffle,
   Trash,
   X,
   XCircle,

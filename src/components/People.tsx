@@ -2,9 +2,24 @@ import { useEffect, useRef, useState } from "react";
 import type { Member } from "../api";
 import type { VoiceController, VoiceState } from "../voice";
 import { MicrophoneSlash, SpeakerHigh } from "../icons";
+import { avatarUri } from "../avatar";
+import { Face } from "./AvatarPicker";
 
 /** Everyone in the room as a row of avatars: who's online, who's talking, whose mic is off. */
-export default function People({ members, you, voice, max }: { members: Member[]; you: string; voice: VoiceController | null; max?: number }) {
+export default function People({
+  members,
+  you,
+  voice,
+  max,
+  onMe,
+}: {
+  members: Member[];
+  you: string;
+  voice: VoiceController | null;
+  max?: number;
+  /** Clicking your own avatar opens your profile. */
+  onMe?: () => void;
+}) {
   const [s, setS] = useState<VoiceState | null>(voice?.state ?? null);
   const [open, setOpen] = useState<string | null>(null);
   const box = useRef<HTMLSpanElement>(null);
@@ -26,16 +41,16 @@ export default function People({ members, you, voice, max }: { members: Member[]
         const micOn = me ? !!s?.micOn : !!v?.micOn;
         const talking = me ? !!s?.micOn && s.myLevel > 0.02 : (v?.level ?? 0) > 0.01;
         const status = m.reconnecting ? "reconnecting…" : m.online ? (micOn ? "mic on" : "mic off") : "offline";
-        const label = `${m.name}${me ? " (you)" : ""}${m.host ? " · host" : ""} · ${status}`;
+        const label = `${m.name}${me ? " (you, click to change)" : ""}${m.host ? " · host" : ""} · ${status}`;
         return (
           <span key={m.id} className="people-item">
             <button
-              className={`avatar slot-${m.slot} ${talking ? "talking" : ""} ${m.reconnecting ? "away" : ""}`}
+              className={`avatar slot-${m.slot} ${avatarUri(m.avatar) ? "pic" : ""} ${talking ? "talking" : ""} ${m.reconnecting ? "away" : ""}`}
               title={label}
               aria-label={label}
-              onClick={() => !me && voice && setOpen(open === m.id ? null : m.id)}
+              onClick={() => (me ? onMe?.() : voice && setOpen(open === m.id ? null : m.id))}
             >
-              {m.name.charAt(0).toUpperCase()}
+              <Face avatar={m.avatar} name={m.name} />
               <span className={`dot ${m.online ? "on" : ""} ${m.reconnecting ? "away" : ""}`} />
               {m.online && !micOn && (
                 <span className="mic-off">
