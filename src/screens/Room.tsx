@@ -48,8 +48,8 @@ export function listNames(names: string[]) {
 
 export default function Room({ me, session, voice, partnerNames, base, movies, watchers, onPick, onDelete, onImported, onLeave, onProfile }: Props) {
   const [copied, setCopied] = useState(false);
-  const [scrolled, setScrolled] = useState(false);
-  const page = useRef<HTMLDivElement>(null);
+  // Like Home: only the library panel scrolls; the rest of the room stays put.
+  const shelf = useRef<HTMLDivElement>(null);
   const isHost = session.role === "host";
   const guests = session.members.filter((m) => !m.host);
   const others = session.members.filter((m) => m.id !== session.you);
@@ -81,9 +81,9 @@ export default function Room({ me, session, voice, partnerNames, base, movies, w
   }
 
   return (
-    <div className="room" ref={page} onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 8)}>
-      <OverlayScrollbar target={page} />
-      <header className={`topbar ${scrolled ? "solid" : ""}`} data-tauri-drag-region>
+    <div className="room">
+      <div className="hero backdrop" />
+      <header className="topbar" data-tauri-drag-region>
         <div className="topbar-left" data-tauri-drag-region>
           <Logo />
         </div>
@@ -104,56 +104,50 @@ export default function Room({ me, session, voice, partnerNames, base, movies, w
         </div>
       </header>
 
-      <section
-        className="hero"
-        style={{ height: "52vh" }}
-      >
-        <div className="hero-shade" />
-        <div className="hero-content">
-          <h1 style={{ fontSize: 44 }}>{isHost ? `Hi ${me}, your room is open.` : `You're in ${session.hostName}'s room.`}</h1>
-          <p>{line}</p>
-          {isHost && session.invite && !full && (
-            <>
-              <div className="invite-box">
-                <code title={session.invite}>{session.invite}</code>
-                <button className="btn red small" onClick={copy}>
-                  {copied ? <Check /> : <Copy />} {copied ? "Copied" : "Copy invite"}
-                </button>
-              </div>
-              {guests.length > 0 && (
-                <p className="invite-room-left">
-                  Room for {free} more. Anyone with the invite can ask to join.
-                </p>
-              )}
-            </>
-          )}
-        </div>
+      <section className="home-intro room-intro">
+        <h1>{isHost ? `Hi ${me}, your room is open.` : `You're in ${session.hostName}'s room.`}</h1>
+        <p>{line}</p>
+        {isHost && session.invite && !full && (
+          <>
+            <div className="invite-box">
+              <code title={session.invite}>{session.invite}</code>
+              <button className="btn red small" onClick={copy}>
+                {copied ? <Check /> : <Copy />} {copied ? "Copied" : "Copy invite"}
+              </button>
+            </div>
+            {guests.length > 0 && <p className="invite-room-left">Room for {free} more. Anyone with the invite can ask to join.</p>}
+          </>
+        )}
       </section>
 
-      <div className="rows">
+      <section className="library-panel">
         <h2 className="row-title">{isHost ? "Our library" : `${session.hostName}'s library`}</h2>
-        <div className="row">
-          {isHost && <ImportZone onImported={onImported} />}
-          {movies.map((m) => (
-            <MovieCard
-              key={m.id}
-              movie={m}
-              base={base}
-              watchers={watchers[m.id]}
-              onClick={() => onPick(m)}
-              onDelete={
-                // A guest can only delete their own copy; the host can't pull a video out from under people watching it.
-                !isHost && m.status === "missing"
-                  ? undefined
-                  : isHost && watchers[m.id]?.length
-                    ? `${listNames(watchers[m.id].map((w) => w.name))} ${watchers[m.id].length === 1 ? "is" : "are"} watching it. Delete it when they're done.`
-                    : () => onDelete(m)
-              }
-            />
-          ))}
+        <div className="library-scroll" ref={shelf}>
+          <div className="row">
+            {isHost && <ImportZone onImported={onImported} />}
+            {movies.map((m) => (
+              <MovieCard
+                key={m.id}
+                movie={m}
+                base={base}
+                watchers={watchers[m.id]}
+                onClick={() => onPick(m)}
+                onDelete={
+                  // A guest can only delete their own copy; the host can't pull a video out from under people watching it.
+                  !isHost && m.status === "missing"
+                    ? undefined
+                    : isHost && watchers[m.id]?.length
+                      ? `${listNames(watchers[m.id].map((w) => w.name))} ${watchers[m.id].length === 1 ? "is" : "are"} watching it. Delete it when they're done.`
+                      : () => onDelete(m)
+                }
+              />
+            ))}
+          </div>
+          {!isHost && movies.length === 0 && <p className="empty">{session.hostName} hasn't added any videos yet.</p>}
         </div>
-        {!isHost && movies.length === 0 && <p className="empty">{session.hostName} hasn't added any videos yet.</p>}
-      </div>
+      </section>
+      {/* Outside the panel: its backdrop blur would otherwise pin the fixed scrollbar to it. */}
+      <OverlayScrollbar target={shelf} inside />
     </div>
   );
 }

@@ -438,8 +438,9 @@ p {
   margin-top: 6px;
 }
 
-/* ---------- home: fixed layout, only the library panel scrolls ---------- */
-.home {
+/* ---------- home and room: fixed layout, only the library panel scrolls ---------- */
+.home,
+.room {
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -465,6 +466,16 @@ p {
   color: #ddd;
   line-height: 1.45;
   text-wrap: pretty;
+}
+.room-intro h1 {
+  font-size: 44px;
+  font-weight: 900;
+  line-height: 1.02;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+.room-intro .invite-room-left {
+  margin-top: -10px;
 }
 .home-intro .hero-actions {
   margin-top: 0;
