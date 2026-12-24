@@ -606,3 +606,105 @@ async fn downloads_refuse_bad_ids() {
     let e = guest.net.ensure_download(&"a".repeat(64)).await.unwrap_err().to_string();
     assert!(e.contains("doesn't have this video"), "{e}");
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 6)]
+async fn renames_and_avatars_reach_everyone() {
+    // Meera picked a cat before joining: everyone sees it from the start.
+    let host = app("profile", "Abhinav").await;
+    let inv = host.net.host("Abhinav".into()).await.unwrap();
+    auto_answer(&host, true, false, Duration::ZERO);
+    let meera = app("profile", "Meera").await;
+    meera.net.set_avatar("cats:m33ra");
+    meera.net.join(&inv, "Meera".into()).await.unwrap();
+    let riya = app("profile", "Riya").await;
+    riya.net.join(&inv, "Riya".into()).await.unwrap();
+    let avatar_of = |list: &[Value], name: &str| {
+        list.iter().find(|m| m["name"] == name).map(|m| m["avatar"].as_str().unwrap_or("").to_string())
+    };
+    for a in [&host, &meera, &riya] {
+        a.wait_members(|l| l.len() == 3 && avatar_of(l, "Meera").as_deref() == Some("cats:m33ra"), SHORT).await;
+    }
+
+    // Riya renames herself and picks a dog, in the middle of the session.
+    riya.net.set_name("Riya S".into());
+    riya.net.set_avatar("dogs:r1");
+    riya.net.profile_changed().await;
+    for a in [&host, &meera, &riya] {
+        a.wait_members(|l| avatar_of(l, "Riya S").as_deref() == Some("dogs:r1") && !names(l).contains(&"Riya".to_string()), SHORT)
+            .await;
+    }
+
+    // The host does the same.
+    host.net.set_name("Abhi".into());
+    host.net.set_avatar("bears:a1");
+    host.net.profile_changed().await;
+    for a in [&host, &meera, &riya] {
+        a.wait_members(|l| l[0]["name"] == "Abhi" && l[0]["avatar"] == "bears:a1", SHORT).await;
+    }
+    assert!(host.state().await.contains("Riya S"));
+
+    // Junk from a modified app never reaches anyone: it becomes the plain letter.
+    meera.net.set_avatar("<svg onload=x>:1");
+    meera.net.profile_changed().await;
+    for a in [&host, &riya] {
+        a.wait_members(|l| avatar_of(l, "Meera").as_deref() == Some(""), SHORT).await;
+    }
+
+    // A new name survives a reconnect (the hello carries the current one).
+    riya.net.debug_break_connection().await;
+    riya.wait_any("connection", |v| v["state"] == "connected", LONG).await;
+    host.wait_members(|l| l.len() == 3 && l.iter().all(|m| m["online"] == true), LONG).await;
+    let list = host.wait_members(|l| avatar_of(l, "Riya S").is_some(), SHORT).await;
+    assert_eq!(avatar_of(&list, "Riya S").as_deref(), Some("dogs:r1"));
+}
+
+// ---------------------------------------------------------------------------- voice
+
+/// Keeps sending voice frames tagged `tag` from `from` until `to` plays one, or fails.
+async fn voice_gets_through(from: &App, to: &App, tag: u8, within: Duration) {
+    let t = Instant::now();
+    let heard = |log: &Log| log.lock().unwrap().iter().any(|(e, v)| e == "voice" && v["frame"][0] == tag);
+    while !heard(&to.log) {
+        assert!(t.elapsed() < within, "[{}] never heard {}'s voice (tag {tag})", to.name, from.name);
+        from.net.send_voice(vec![tag; 40]).await;
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    println!("{} heard {} after {:?}", to.name, from.name, t.elapsed());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn voice_works_again_after_a_broken_connection() {
+    let (host, guest, _) = joined_pair("voicebreak").await;
+    voice_gets_through(&guest, &host, 1, SHORT).await;
+    voice_gets_through(&host, &guest, 2, SHORT).await;
+    guest.net.debug_break_connection().await;
+    guest.wait_any("connection", |v| v["state"] == "reconnecting", SHORT).await;
+    guest.wait_any("connection", |v| v["state"] == "connected", LONG).await;
+    voice_gets_through(&guest, &host, 3, SHORT).await;
+    voice_gets_through(&host, &guest, 4, SHORT).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn voice_works_again_after_the_network_goes_quiet() {
+    let (host, guest, _) = joined_pair("voicesilent").await;
+    voice_gets_through(&guest, &host, 1, SHORT).await;
+    guest.net.debug_go_silent().await;
+    guest.wait_any("connection", |v| v["state"] == "reconnecting", Duration::from_secs(15)).await;
+    guest.wait_any("connection", |v| v["state"] == "connected", LONG).await;
+    voice_gets_through(&guest, &host, 3, SHORT).await;
+    voice_gets_through(&host, &guest, 4, SHORT).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn voice_works_after_leaving_and_joining_again() {
+    let (host, guest, inv) = joined_pair("voicerejoin").await;
+    voice_gets_through(&guest, &host, 1, SHORT).await;
+    for round in 0..3u8 {
+        guest.net.leave().await;
+        host.wait_members(|l| l.len() == 1, SHORT).await;
+        guest.net.join(&inv, "Meera".into()).await.unwrap();
+        host.wait_members(|l| l.len() == 2 && l.iter().all(|m| m["online"] == true), SHORT).await;
+        voice_gets_through(&guest, &host, 10 + round, SHORT).await;
+        voice_gets_through(&host, &guest, 20 + round, SHORT).await;
+    }
+}

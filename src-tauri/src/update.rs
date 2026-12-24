@@ -1,8 +1,8 @@
-//! Forced updates.
+//! Automatic updates.
 //!
-//! At launch, and every hour after that, Hearth fetches `latest.json` from the
-//! newest GitHub release. While offline it tries again every 30 s, so a copy
-//! opened without internet asks for the update as soon as it's back online.
+//! Hearth never waits for the check when it opens. A minute after launch, and every
+//! 30 minutes after that, it fetches `latest.json` from the newest GitHub release in
+//! the background. While offline it tries again every 30 s.
 //!
 //! `latest.json` names the version, the installer's URL, size and SHA-256, and
 //! carries an ed25519 signature over all of that (`signed_message`). The matching
@@ -10,11 +10,13 @@
 //! only way to sign. A manifest that doesn't verify, or isn't newer than this
 //! copy, is ignored, so nobody can push an installer or a downgrade at us.
 //!
-//! When a newer version is found the UI blocks the app until it's installed.
-//! The download resumes with HTTP ranges: pausing keeps the part file, a dropped
-//! connection pauses and picks up again by itself, cancelling deletes it. The
-//! finished file must match the signed size and hash before the installer
-//! (Tauri's NSIS, `/P /R`: progress only, start Hearth again after) is run.
+//! When a newer version is found it downloads by itself (`Config::auto`), with a
+//! progress bar in the corner of the app; nobody has to accept anything. The
+//! download resumes with HTTP ranges: a dropped connection pauses and picks up again
+//! by itself. The finished file must match the signed size and hash, then waits
+//! (`Phase::Ready`) while the person is in a room (`Config::busy`), so nobody is cut
+//! off mid-video. Then the installer (Tauri's NSIS, `/P /R`: progress only, start
+//! Hearth again after) runs.
 
 use std::{
     path::{Path, PathBuf},
@@ -98,6 +100,8 @@ pub enum Phase {
     /// Stopped by the user, or by a dropped connection (`error` is set then).
     Paused,
     Verifying,
+    /// Downloaded and checked; installs as soon as the person isn't in a room.
+    Ready,
     Installing,
     /// The download was damaged or the installer wouldn't start.
     Failed,
@@ -119,6 +123,12 @@ pub struct Status {
 /// Runs the downloaded installer. The app sets this to start it and quit.
 pub type Install = Arc<dyn Fn(&Path) -> Result<()> + Send + Sync>;
 
+/// True while installing now would cut someone off (they're in a room).
+pub type Busy = Arc<dyn Fn() -> bool + Send + Sync>;
+
+/// How often a finished download looks again whether it can install yet.
+const BUSY_POLL: Duration = Duration::from_secs(3);
+
 pub struct Config {
     pub manifest_url: String,
     pub public_key: PublicKey,
@@ -128,6 +138,12 @@ pub struct Config {
     pub install: Install,
     pub recheck: Duration,
     pub retry_offline: Duration,
+    /// Download and install a newer version without asking (the app). Off, it waits
+    /// for `download()`.
+    pub auto: bool,
+    /// How long `run` waits before the first check, so opening Hearth never waits on it.
+    pub first_check: Duration,
+    pub busy: Busy,
 }
 
 impl Config {
@@ -140,6 +156,9 @@ impl Config {
             install,
             recheck: RECHECK,
             retry_offline: RETRY_OFFLINE,
+            auto: false,
+            first_check: Duration::ZERO,
+            busy: Arc::new(|| false),
         }
     }
 }
@@ -300,7 +319,7 @@ impl Updater {
 
     /// Asks GitHub once. Returns the phase afterwards.
     pub async fn check(self: &Arc<Self>) -> Phase {
-        if matches!(self.phase(), Phase::Downloading | Phase::Verifying | Phase::Installing) {
+        if matches!(self.phase(), Phase::Downloading | Phase::Verifying | Phase::Ready | Phase::Installing) {
             return self.phase();
         }
         match self.fetch().await {
@@ -339,18 +358,26 @@ impl Updater {
                 }
             }
         }
-        let auto = {
+        let go = {
             let i = self.inner.lock().unwrap();
-            i.auto_resume && i.status.phase == Phase::Paused
+            let phase = i.status.phase;
+            // Automatic: a new version (or one that failed last time, or was paused
+            // part way through) downloads without anyone pressing anything.
+            (i.auto_resume && phase == Phase::Paused)
+                || (self.cfg.auto && i.manifest.is_some() && matches!(phase, Phase::Available | Phase::Paused | Phase::Failed))
         };
-        if auto {
+        if go {
             self.download();
         }
         self.phase()
     }
 
-    /// Checks at launch, then hourly; every 30 s while offline.
+    /// Checks after `first_check`, then every `recheck`; every 30 s while offline.
     pub async fn run(self: Arc<Self>) {
+        tokio::select! {
+            _ = tokio::time::sleep(self.cfg.first_check) => {}
+            _ = self.wake.notified() => {}
+        }
         loop {
             let phase = self.check().await;
             let auto = self.inner.lock().unwrap().auto_resume;
@@ -382,7 +409,7 @@ impl Updater {
         tokio::spawn(async move {
             let _run = me.running.lock().await;
             let Some(m) = me.inner.lock().unwrap().manifest.clone() else { return };
-            if matches!(me.phase(), Phase::Verifying | Phase::Installing) {
+            if matches!(me.phase(), Phase::Verifying | Phase::Ready | Phase::Installing) {
                 return;
             }
             me.stop.store(RUN, Ordering::SeqCst);
@@ -572,6 +599,14 @@ impl Updater {
                 i.status.error = Some(format!("Couldn't save the update: {e}"));
             });
             return;
+        }
+        // Never cut anyone off: wait until the person is out of every room.
+        if (self.cfg.busy)() {
+            tracing::info!("Hearth {} is ready; installs once nobody is in a room", m.version);
+            self.set(|i| i.status.phase = Phase::Ready);
+            while (self.cfg.busy)() {
+                tokio::time::sleep(BUSY_POLL).await;
+            }
         }
         self.set(|i| i.status.phase = Phase::Installing);
         tracing::info!("installing Hearth {}", m.version);

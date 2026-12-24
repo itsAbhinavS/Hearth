@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { PartnerStatus } from "../api";
 import { SignIn, Trash } from "../icons";
+import { AvatarBox } from "./AvatarPicker";
 
 /** A remembered person plus whether we've heard back from them yet. */
 export type PartnerView = PartnerStatus & { checked: boolean };
@@ -41,7 +42,7 @@ function PartnerCard({ p, onJoin, onForget }: { p: PartnerView; onJoin: (p: Part
   const live = canJoin(p);
   return (
     <div className={`partner-card ${live ? "live" : ""}`}>
-      <span className="avatar blue">{p.name.charAt(0).toUpperCase()}</span>
+      <AvatarBox avatar={p.avatar} name={p.name} className="blue" />
       <div className="partner-info">
         <b>{p.name}</b>
         <span className="partner-status">

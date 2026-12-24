@@ -1,29 +1,57 @@
 import { useEffect, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { ArrowCircleDownLeft, ArrowCircleUpRight, MinusCircle, XCircle } from "../icons";
 
 const win = getCurrentWindow();
 
+/* Windows' own caption glyphs: 10 px, 1 px lines. Drawn here rather than taken from
+   Phosphor, whose fill weight has no hairline versions of these. */
+const Minimize = () => (
+  <svg viewBox="0 0 10 10" aria-hidden="true">
+    <path d="M0 5.5h10" />
+  </svg>
+);
+const Maximize = () => (
+  <svg viewBox="0 0 10 10" aria-hidden="true">
+    <rect x="0.5" y="0.5" width="9" height="9" rx="1" />
+  </svg>
+);
+const Restore = () => (
+  <svg viewBox="0 0 10 10" aria-hidden="true">
+    <rect x="0.5" y="2.5" width="7" height="7" rx="1" />
+    <path d="M2.5 0.5h5a2 2 0 0 1 2 2v5" />
+  </svg>
+);
+const Close = () => (
+  <svg viewBox="0 0 10 10" aria-hidden="true" className="x">
+    <path d="M0.5 0.5l9 9M9.5 0.5l-9 9" />
+  </svg>
+);
+
 /**
  * Minimize / maximize / close, drawn by Hearth instead of Windows (the window has no
- * native title bar). Fixed to the top-right corner over every screen; each screen's
- * top bar keeps that corner free and acts as the drag area.
+ * native title bar) but shaped like Windows' own: flat 46 x 32 buttons in the corner,
+ * grey on hover, red for close. Fixed to the top-right corner over every screen; each
+ * screen's top bar keeps that corner free and acts as the drag area.
  */
 export default function WindowControls() {
   const [maximized, setMaximized] = useState(false);
+  const [focused, setFocused] = useState(true);
 
   useEffect(() => {
     win.isMaximized().then(setMaximized);
-    const un = win.onResized(() => win.isMaximized().then(setMaximized));
+    const resized = win.onResized(() => win.isMaximized().then(setMaximized));
+    // Like Windows, the glyphs dim while another window is in front.
+    const focus = win.onFocusChanged(({ payload }) => setFocused(payload));
     return () => {
-      un.then((f) => f());
+      resized.then((f) => f());
+      focus.then((f) => f());
     };
   }, []);
 
   return (
-    <div className="window-controls">
+    <div className={`window-controls ${focused ? "" : "blurred"}`}>
       <button className="wc" onClick={() => win.minimize()} title="Minimize" aria-label="Minimize">
-        <MinusCircle />
+        <Minimize />
       </button>
       <button
         className="wc"
@@ -31,10 +59,10 @@ export default function WindowControls() {
         title={maximized ? "Restore" : "Maximize"}
         aria-label={maximized ? "Restore" : "Maximize"}
       >
-        {maximized ? <ArrowCircleDownLeft /> : <ArrowCircleUpRight />}
+        {maximized ? <Restore /> : <Maximize />}
       </button>
       <button className="wc close" onClick={() => win.close()} title="Close" aria-label="Close">
-        <XCircle />
+        <Close />
       </button>
     </div>
   );

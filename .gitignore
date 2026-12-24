@@ -33,3 +33,4 @@ graphify-out/
 # Signed release files (node scripts/release.mjs sign)
 release/
 *.pem
+dist-web/

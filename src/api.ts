@@ -12,17 +12,20 @@ export type MovieInfo = {
 };
 
 /** A remembered person, as last checked. */
-export type PartnerStatus = { id: string; name: string; online: boolean; hosting: boolean; busy: boolean };
+export type PartnerStatus = { id: string; name: string; avatar: string; online: boolean; hosting: boolean; busy: boolean };
+
+/** Your name and avatar ("style:seed", or "" for the first letter; see avatar.ts). */
+export type Profile = { name: string | null; avatar: string | null };
 
 /** Someone in the room. */
-export type Member = { id: string; name: string; host: boolean; online: boolean; reconnecting: boolean; slot: number };
+export type Member = { id: string; name: string; avatar: string; host: boolean; online: boolean; reconnecting: boolean; slot: number };
 export type Members = { members: Member[]; you: string; max: number };
 
 export type BufferStatus = { ahead: number; progress: number };
 
-/** The forced updater (src-tauri/src/update.rs). */
+/** The automatic updater (src-tauri/src/update.rs). */
 export type UpdateStatus = {
-  phase: "checking" | "current" | "offline" | "available" | "downloading" | "paused" | "verifying" | "installing" | "failed";
+  phase: "checking" | "current" | "offline" | "available" | "downloading" | "paused" | "verifying" | "ready" | "installing" | "failed";
   current: string;
   version: string | null;
   notes: string;
@@ -33,11 +36,16 @@ export type UpdateStatus = {
 };
 
 export const api = {
-  getProfile: () => invoke<string | null>("get_profile"),
-  setProfile: (name: string) => invoke<void>("set_profile", { name }),
+  getProfile: () => invoke<Profile>("get_profile"),
+  setProfile: (name: string, avatar: string) => invoke<void>("set_profile", { name, avatar }),
   streamBase: () => invoke<string>("stream_base"),
   library: () => invoke<MovieInfo[]>("library_list"),
-  importMovie: (path: string) => invoke<MovieInfo>("library_import", { path }),
+  /** Adds a video to the library under `title` (empty: the file's name). */
+  importMovie: (path: string, title: string) => invoke<MovieInfo>("library_import", { path, title }),
+  /** What the upload pop-up shows: name from the file, size, length, a poster frame. */
+  previewMovie: (path: string) => invoke<{ title: string; size: number; duration: number; poster: string }>("library_preview", { path }),
+  /** Deletes a video from this computer only. */
+  deleteMovie: (id: string) => invoke<void>("library_delete", { id }),
   ffmpegStatus: () => invoke<boolean>("ffmpeg_status"),
   ffmpegInstall: () => invoke<void>("ffmpeg_install"),
   /** Opens a room and returns its invite. */
@@ -57,9 +65,6 @@ export const api = {
   voiceSend: (frame: number[]) => invoke<void>("voice_send", { frame }),
   updateStatus: () => invoke<UpdateStatus>("update_status"),
   updateCheck: () => invoke<void>("update_check"),
-  updateDownload: () => invoke<void>("update_download"),
-  updatePause: () => invoke<void>("update_pause"),
-  updateCancel: () => invoke<void>("update_cancel"),
 };
 
 export function on<T>(event: string, cb: (payload: T) => void): Promise<UnlistenFn> {

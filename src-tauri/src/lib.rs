@@ -46,14 +46,17 @@ fn data_dir(app: &tauri::App) -> PathBuf {
 }
 
 #[tauri::command]
-fn get_profile(state: State) -> Option<String> {
-    state.profile.name()
+fn get_profile(state: State) -> profile::Profile {
+    state.profile.profile()
 }
 
+/// Rename and/or pick an avatar. Anyone in the room sees it at once.
 #[tauri::command]
-fn set_profile(state: State, name: String) -> CmdResult<()> {
-    state.profile.set_name(&name).map_err(err)?;
+async fn set_profile(state: State<'_>, name: String, avatar: String) -> CmdResult<()> {
+    state.profile.set(&name, &avatar).map_err(err)?;
     state.net.set_name(state.profile.display_name());
+    state.net.set_avatar(&state.profile.avatar());
+    state.net.profile_changed().await;
     Ok(())
 }
 
@@ -68,16 +71,56 @@ fn library_list(state: State) -> Vec<MovieInfo> {
 }
 
 #[tauri::command]
-async fn library_import(state: State<'_>, path: String) -> CmdResult<MovieInfo> {
+async fn library_import(state: State<'_>, path: String, title: Option<String>) -> CmdResult<MovieInfo> {
     let emit = state.emit.clone();
     let src = PathBuf::from(&path);
-    let title = src.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+    let title = title.map(|t| library::clean_title(&t)).filter(|t| !t.is_empty()).unwrap_or_else(|| library::title_from_file(&src));
+    let shown = title.clone();
     let progress: library::ProgressFn = Arc::new(move |stage: &str, p: f64| {
-        emit("import-progress", json!({ "path": path, "title": title, "stage": stage, "progress": p }));
+        emit("import-progress", json!({ "path": path, "title": shown, "stage": stage, "progress": p }));
     });
-    let info = state.library.import(src, progress).await.map_err(err)?;
+    let info = state.library.import(src, &title, progress).await.map_err(err)?;
     state.net.library_changed().await;
     Ok(info)
+}
+
+/// Videos nobody has opened for 28 days are removed by themselves: shortly after
+/// start (once the window is listening), then every hour. HEARTH_UNUSED_SECS sets a
+/// shorter age for testing.
+fn remove_unused_videos(net: Arc<Net>, emit: Emit) {
+    let max_age = std::env::var("HEARTH_UNUSED_SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(library::UNUSED_DAYS * 86_400);
+    let first = std::env::var("HEARTH_UNUSED_FIRST_SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(30);
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(first)).await;
+        loop {
+            let removed = net.remove_unused(max_age).await;
+            if !removed.is_empty() {
+                emit("library-expired", json!({ "titles": removed, "days": max_age / 86_400 }));
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+        }
+    });
+}
+
+/// What the upload pop-up shows before a video is added: its name, size, length and
+/// a poster frame (a JPEG data URL; empty when ffmpeg can't make one).
+#[tauri::command]
+async fn library_preview(path: String) -> CmdResult<serde_json::Value> {
+    let src = PathBuf::from(&path);
+    let size = std::fs::metadata(&src).map_err(|e| format!("Couldn't open that file: {e}"))?.len();
+    let duration = media::duration(&src).await.map_err(|_| "That file doesn't look like a video Hearth can read.".to_string())?;
+    let tmp = std::env::temp_dir().join(format!("hearth-preview-{}.jpg", rand::random::<u32>()));
+    let poster = match media::thumbnail(&src, &tmp, duration).await {
+        Ok(()) => std::fs::read(&tmp).map(|b| format!("data:image/jpeg;base64,{}", data_encoding::BASE64.encode(&b))).unwrap_or_default(),
+        Err(_) => String::new(),
+    };
+    let _ = std::fs::remove_file(&tmp);
+    Ok(json!({ "title": library::title_from_file(&src), "size": size, "duration": duration, "poster": poster }))
+}
+
+#[tauri::command]
+async fn library_delete(state: State<'_>, id: String) -> CmdResult<()> {
+    state.net.delete_video(&id).await.map_err(err)
 }
 
 #[tauri::command]
@@ -179,26 +222,12 @@ fn update_check(state: State) {
     state.updater.wake();
 }
 
-// async: runs on Tauri's tokio runtime, which the download task needs.
-#[tauri::command]
-async fn update_download(state: State<'_>) -> CmdResult<()> {
-    state.updater.download();
-    Ok(())
-}
-
-#[tauri::command]
-fn update_pause(state: State) {
-    state.updater.pause();
-}
-
-#[tauri::command]
-fn update_cancel(state: State) {
-    state.updater.cancel();
-}
-
-/// The update checker. Debug builds only check when HEARTH_UPDATE_URL points at a
-/// test server (HEARTH_UPDATE_KEY = its public key), so dev runs never get blocked.
-fn start_updater(app: &tauri::App, dir: &std::path::Path, emit: Emit) -> anyhow::Result<Arc<update::Updater>> {
+/// The update checker, fully automatic: it never holds up opening Hearth, checks a
+/// minute after launch and then every 30 minutes, downloads a new version by itself
+/// and installs it once nobody is in a room. Debug builds only check when
+/// HEARTH_UPDATE_URL points at a test server (HEARTH_UPDATE_KEY = its public key;
+/// HEARTH_UPDATE_FIRST_SECS shortens the first wait).
+fn start_updater(app: &tauri::App, dir: &std::path::Path, emit: Emit, net: Arc<Net>) -> anyhow::Result<Arc<update::Updater>> {
     let handle = app.handle().clone();
     let install: update::Install = Arc::new(move |exe: &std::path::Path| {
         #[cfg(debug_assertions)]
@@ -218,6 +247,10 @@ fn start_updater(app: &tauri::App, dir: &std::path::Path, emit: Emit) -> anyhow:
     let current = app.package_info().version.clone();
     #[allow(unused_mut)]
     let mut cfg = update::Config::new(current, dir.join("updates"), install);
+    cfg.auto = true;
+    cfg.first_check = std::time::Duration::from_secs(60);
+    cfg.recheck = std::time::Duration::from_secs(30 * 60);
+    cfg.busy = Arc::new(move || net.in_room());
     #[cfg(debug_assertions)]
     let enabled = match std::env::var("HEARTH_UPDATE_URL") {
         Ok(url) => {
@@ -227,6 +260,9 @@ fn start_updater(app: &tauri::App, dir: &std::path::Path, emit: Emit) -> anyhow:
             }
             if let Some(secs) = std::env::var("HEARTH_UPDATE_RETRY_SECS").ok().and_then(|s| s.parse().ok()) {
                 cfg.retry_offline = std::time::Duration::from_secs(secs);
+            }
+            if let Some(secs) = std::env::var("HEARTH_UPDATE_FIRST_SECS").ok().and_then(|s| s.parse().ok()) {
+                cfg.first_check = std::time::Duration::from_secs(secs);
             }
             true
         }
@@ -259,6 +295,8 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
+            #[cfg(windows)]
+            allow_microphone(app);
             let dir = data_dir(app);
             std::fs::create_dir_all(&dir)?;
             let handle = app.handle().clone();
@@ -273,7 +311,9 @@ pub fn run() {
             })?;
             let profile = ProfileStore::open(&dir);
             net.set_name(profile.display_name());
-            let updater = start_updater(app, &dir, emit.clone())?;
+            net.set_avatar(&profile.avatar());
+            let updater = start_updater(app, &dir, emit.clone(), net.clone())?;
+            remove_unused_videos(net.clone(), emit.clone());
             app.manage(Arc::new(AppState {
                 profile,
                 library,
@@ -296,6 +336,8 @@ pub fn run() {
             stream_base,
             library_list,
             library_import,
+            library_preview,
+            library_delete,
             ffmpeg_status,
             ffmpeg_install,
             host_start,
@@ -314,10 +356,42 @@ pub fn run() {
             voice_send,
             update_status,
             update_check,
-            update_download,
-            update_pause,
-            update_cancel
         ])
         .run(tauri::generate_context!())
         .expect("error while running Hearth");
+}
+
+/// Voice chat needs the mic, and Hearth's window only ever shows Hearth's own pages.
+/// Without this, WebView2 asks with its own small prompt, which can open off-screen
+/// or behind the full-screen player: the mic then never starts and nobody hears you.
+/// Windows' own privacy switch for the microphone still applies.
+#[cfg(windows)]
+fn allow_microphone(app: &tauri::App) {
+    use webview2_com::{
+        Microsoft::Web::WebView2::Win32::{
+            COREWEBVIEW2_PERMISSION_KIND, COREWEBVIEW2_PERMISSION_KIND_MICROPHONE, COREWEBVIEW2_PERMISSION_STATE_ALLOW,
+        },
+        PermissionRequestedEventHandler,
+    };
+    let Some(window) = app.get_webview_window("main") else { return };
+    let result = window.with_webview(|webview| unsafe {
+        let Ok(core) = webview.controller().CoreWebView2() else { return };
+        let handler = PermissionRequestedEventHandler::create(Box::new(|_, args| {
+            if let Some(args) = args {
+                let mut kind = COREWEBVIEW2_PERMISSION_KIND::default();
+                args.PermissionKind(&mut kind)?;
+                if kind == COREWEBVIEW2_PERMISSION_KIND_MICROPHONE {
+                    args.SetState(COREWEBVIEW2_PERMISSION_STATE_ALLOW)?;
+                }
+            }
+            Ok::<(), windows_core::Error>(())
+        }));
+        let mut token = 0i64;
+        if let Err(e) = core.add_PermissionRequested(&handler, &mut token) {
+            tracing::warn!("couldn't set up the microphone permission: {e}");
+        }
+    });
+    if let Err(e) = result {
+        tracing::warn!("couldn't reach the webview for the microphone permission: {e}");
+    }
 }

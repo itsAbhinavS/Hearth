@@ -41,3 +41,9 @@ opt-level = 2
 lto = true
 codegen-units = 1
 strip = true
+
+# Lets Hearth's own window allow the microphone itself (src-tauri/src/lib.rs), so
+# WebView2's permission prompt can't end up off-screen or behind the player.
+[target.'cfg(windows)'.dependencies]
+webview2-com = "0.39"
+windows-core = "0.62"

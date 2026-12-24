@@ -5,6 +5,9 @@ import ErrorBoundary from "./components/ErrorBoundary";
 import { IconContext } from "./icons";
 import "@fontsource-variable/inter";
 import "./styles.css";
+import { WEB } from "./platform";
+
+if (WEB) document.documentElement.classList.add("web");
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>

@@ -216,6 +216,11 @@ pub async fn convert(src: &Path, out: &Path, progress: ProgressFn) -> Result<f64
     bail!("Couldn't convert this video: {}", last_err.lines().last().unwrap_or("ffmpeg failed"))
 }
 
+/// How long a video is, read with ffprobe (for the upload pop-up).
+pub async fn duration(src: &Path) -> Result<f64> {
+    Ok(probe(src).await?.duration)
+}
+
 pub async fn thumbnail(movie: &Path, out: &Path, duration: f64) -> Result<()> {
     let at = format!("{:.2}", (duration * 0.15).min(300.0));
     let status = command("ffmpeg")

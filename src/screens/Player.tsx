@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import { api, Member, MovieInfo } from "../api";
-import { Model, OWN_LINK, SyncController } from "../sync";
+import { Model, OWN_LINK, RoomState, SyncController } from "../sync";
 import type { VoiceController } from "../voice";
 import VoiceButton from "../components/VoiceButton";
 import People from "../components/People";
+import { shortTitle } from "../components/MovieCard";
 import {
   ArrowClockwise,
   ArrowCounterClockwise,
   ArrowLeft,
-  CornersIn,
-  CornersOut,
+  ArrowsInSimple,
+  ArrowsOutSimple,
   Pause,
   Play,
   SpeakerHigh,
@@ -22,11 +23,14 @@ type Props = {
   base: string;
   ctrl: SyncController;
   voice: VoiceController | null;
+  /** Every video that's on, to show who is in this one and who is elsewhere. */
+  roomState: RoomState | null;
   /** Everyone in the room, the host first. */
   members: Member[];
   you: string;
   hostName: string;
   onClose: () => void;
+  onProfile: () => void;
 };
 
 function fmt(t: number) {
@@ -38,7 +42,7 @@ function fmt(t: number) {
   return (h ? `${h}:` : "") + `${mm}:${String(s).padStart(2, "0")}`;
 }
 
-export default function Player({ movie, base, ctrl, voice, members, you, hostName, onClose }: Props) {
+export default function Player({ movie, base, ctrl, voice, roomState, members, you, hostName, onClose, onProfile }: Props) {
   const video = useRef<HTMLVideoElement>(null);
   const [model, setModel] = useState<Model>(ctrl.model);
   const [time, setTime] = useState(0);
@@ -67,7 +71,7 @@ export default function Player({ movie, base, ctrl, voice, members, you, hostNam
   const isMine = model.movieId === movie.id;
   const running = isMine && model.playing && !model.waiting;
 
-  useEffect(() => ctrl.subscribe(setModel), [ctrl]);
+  useEffect(() => ctrl.subscribe(() => setModel(ctrl.model)), [ctrl]);
 
   // Tell the host we're here, and how much is ready ahead of us.
   useEffect(() => {
@@ -186,8 +190,10 @@ export default function Player({ movie, base, ctrl, voice, members, you, hostNam
   const shown = isMine ? (running ? time : ctrl.target()) : 0;
   const pct = Math.floor((model.waitPct || 0) * 100);
 
-  // Is the room waiting for me? (The host is "" in waitId; a guest is their device id.)
-  const waitingForMe = ctrl.role === "host" ? model.waitId === "" : model.waitId === you || model.waitId === OWN_LINK;
+  // Is this video waiting for me? (The host is "" in waitId; a guest is their device id.)
+  const waitingForMe = model.waitId === ctrl.myId || model.waitId === OWN_LINK;
+  // Anyone else in the video can carry on without the person it waits for.
+  const canSolo = !waitingForMe;
   let wait: { msg: string; sub: string; pct?: number; solo?: boolean } | null = null;
   if (!isMine) {
     wait = { msg: "Opening the video…", sub: "" };
@@ -203,14 +209,25 @@ export default function Player({ movie, base, ctrl, voice, members, you, hostNam
         : {
             msg: `${model.waitName}'s connection dropped`,
             sub: "Waiting for them to come back. It usually takes a few seconds.",
-            solo: ctrl.role === "host",
+            solo: canSolo,
           };
   } else if (model.waiting && model.waitReason === "absent" && !waitingForMe) {
-    wait = {
-      msg: `Waiting for ${model.waitName} to open the video…`,
-      sub: `${model.waitName} will get a "Watch together?" prompt.`,
-      solo: ctrl.role === "host",
-    };
+    wait = model.invited.includes(model.waitId)
+      ? {
+          msg: `Waiting for ${model.waitName} to join…`,
+          sub: `${model.waitName} got a "Watch together?" prompt.`,
+          solo: canSolo,
+        }
+      : { msg: `Waiting for ${model.waitName}…`, sub: "Their player is still opening.", solo: canSolo };
+  }
+
+  // People in the room but not in this video, with where they are instead.
+  const elsewhere: Record<string, string> = {};
+  for (const m of members) {
+    const sid = m.host ? "" : m.id;
+    if (model.members.includes(sid)) continue;
+    const there = roomState?.videos.find((v) => v.members.includes(sid));
+    elsewhere[m.id] = there ? `watching ${shortTitle(there.title)}` : "not watching";
   }
 
   // The window controls live outside the player; fade them with the player's own controls.
@@ -270,12 +287,12 @@ export default function Player({ movie, base, ctrl, voice, members, you, hostNam
         <button className="icon-btn" onClick={close} title="Back">
           <ArrowLeft />
         </button>
-        <div className="title" data-tauri-drag-region>
+        <div className="title" data-tauri-drag-region title={movie.title}>
           {movie.title}
         </div>
         {members.length > 1 && (
           <div className="player-people">
-            <People members={members} you={you} voice={voice} />
+            <People members={members} you={you} voice={voice} onMe={onProfile} elsewhere={isMine ? elsewhere : undefined} />
             {voice && members.some((m) => m.id !== you && m.online) && (
               <>
                 <span className="panel-divider" />
@@ -321,8 +338,8 @@ export default function Player({ movie, base, ctrl, voice, members, you, hostNam
           </span>
           <span className="spacer" />
           {progress < 1 && <span className="time">Downloaded {Math.floor(progress * 100)}%</span>}
-          <button className="icon-btn" onClick={toggleFullscreen} title="Fullscreen (F)">
-            {fullscreen ? <CornersIn /> : <CornersOut />}
+          <button className="icon-btn fullscreen-btn" onClick={toggleFullscreen} title={fullscreen ? "Exit full screen (F)" : "Full screen (F)"}>
+            {fullscreen ? <ArrowsInSimple /> : <ArrowsOutSimple />}
           </button>
         </div>
       </div>

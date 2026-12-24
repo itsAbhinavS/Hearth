@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { api, errText, isCancelled, on } from "../api";
+import { api, errText, isCancelled, on, MovieInfo } from "../api";
+import { Trash } from "../icons";
 
 export function HostingModal({ onReady, onCancel }: { onReady: (invite: string) => void; onCancel: () => void }) {
   const [error, setError] = useState("");
@@ -212,6 +213,43 @@ export function Toast({
     <div className="toast">
       <div>{children}</div>
       {actions && <div className="actions">{actions}</div>}
+    </div>
+  );
+}
+
+/** "Delete Ember?" Only this computer's copy goes; `note` says what that means here. */
+export function DeleteModal({ movie, note, onDone, onCancel }: { movie: MovieInfo; note: string; onDone: () => void; onCancel: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function remove() {
+    setBusy(true);
+    setError("");
+    try {
+      await api.deleteMovie(movie.id);
+      onDone();
+    } catch (e) {
+      setError(errText(e));
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="modal-back">
+      <div className="modal">
+        <h2>Delete this video?</h2>
+        <b className="clip delete-title" title={movie.title}>
+          {movie.title}
+        </b>
+        <p className="muted">{note}</p>
+        {error && <p className="error">{error}</p>}
+        <div className="modal-actions">
+          <button className="btn ghost" onClick={onCancel} disabled={busy}>
+            Cancel
+          </button>
+          <button className="btn red" onClick={remove} disabled={busy}>
+            <Trash /> {busy ? "Deleting…" : "Delete"}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

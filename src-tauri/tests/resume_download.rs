@@ -41,7 +41,7 @@ async fn download_survives_two_dropouts() {
     let root = std::env::temp_dir().join(format!("hearth-resume-{}", std::process::id()));
 
     let host_lib = Library::open(&root.join("host")).unwrap();
-    let movie = host_lib.import(videos.split(';').next().unwrap().into(), Arc::new(|_: &str, _: f64| {})).await.unwrap();
+    let movie = host_lib.import(videos.split(';').next().unwrap().into(), "", Arc::new(|_: &str, _: f64| {})).await.unwrap();
     let host_log: Log = Arc::default();
     let host = Net::new(host_lib.clone(), emitter("host", host_log.clone()), &root.join("host")).await.unwrap();
 
@@ -101,5 +101,40 @@ async fn download_survives_two_dropouts() {
         std::fs::metadata(guest_lib.movie_path(&movie.id)).unwrap().len(),
         std::fs::metadata(host_lib.movie_path(&movie.id)).unwrap().len()
     );
+
+    // The guest deletes their copy: the host still has it, so it shows as not
+    // downloaded and can be downloaded again.
+    guest.delete_video(&movie.id).await.unwrap();
+    assert!(guest_lib.info(&movie.id).is_none());
+    let listed = guest.remote_library().await;
+    assert_eq!(listed.iter().find(|m| m.id == movie.id).map(|m| m.status), Some("missing"));
+
+    // Deleted halfway through a download: the download stops and nothing comes back.
+    guest.ensure_download(&movie.id).await.unwrap();
+    while progress(&guest_lib) < 0.3 {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    guest.delete_video(&movie.id).await.unwrap();
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert!(guest_lib.info(&movie.id).is_none(), "a stopped download doesn't bring it back");
+
+    // Downloading again from the start works.
+    guest.ensure_download(&movie.id).await.unwrap();
+    let t4 = Instant::now();
+    while !guest_lib.is_complete(&movie.id) {
+        assert!(t4.elapsed() < Duration::from_secs(120), "second download never finished");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    println!("downloaded again after deleting it");
+
+    // The host deletes it too: it leaves the guest's view of the host's library.
+    guest.delete_video(&movie.id).await.unwrap();
+    host.delete_video(&movie.id).await.unwrap();
+    let t5 = Instant::now();
+    while guest.remote_library().await.iter().any(|m| m.id == movie.id) {
+        assert!(t5.elapsed() < Duration::from_secs(10), "host's delete never reached the guest");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(guest.ensure_download(&movie.id).await.is_err(), "gone from both: nothing to download");
     let _ = std::fs::remove_dir_all(&root);
 }

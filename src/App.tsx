@@ -3,14 +3,17 @@ import { api, errText, isCancelled, Member, Members, MovieInfo, on, PartnerStatu
 import Welcome from "./screens/Welcome";
 import Home from "./screens/Home";
 import Room, { Session } from "./screens/Room";
-import { HostingModal, JoinModal, JoinRequestModal, PartnerJoinModal, Toast } from "./components/Modals";
+import { DeleteModal, HostingModal, JoinModal, JoinRequestModal, PartnerJoinModal, Toast } from "./components/Modals";
 import { canJoin, PartnerView } from "./components/Partners";
+import { shortTitle } from "./components/MovieCard";
 import WindowControls from "./components/WindowControls";
 import Player from "./screens/Player";
-import { Model, SyncController } from "./sync";
+import { Model, RoomState, SyncController } from "./sync";
 import { VoiceController } from "./voice";
 import { Play, SignIn } from "./icons";
-import UpdateScreen, { updateRequired, useUpdate } from "./components/UpdateScreen";
+import UpdateProgress, { useUpdate } from "./components/UpdateProgress";
+import ProfilePanel from "./components/ProfilePanel";
+import { WEB } from "./platform";
 
 /** How often the Home screen checks on remembered people. */
 const PARTNER_CHECK_MS = 15000;
@@ -22,6 +25,8 @@ export default function App() {
   const [screen, setScreen] = useState<Screen>("loading");
   const [modal, setModal] = useState<Modal>(null);
   const [name, setName] = useState("");
+  const [avatar, setAvatar] = useState("");
+  const [profileOpen, setProfileOpen] = useState(false);
   const [base, setBase] = useState("");
   const [library, setLibrary] = useState<MovieInfo[]>([]);
   const [remote, setRemote] = useState<MovieInfo[]>([]);
@@ -31,28 +36,23 @@ export default function App() {
   const [notice, setNotice] = useState<string | null>(null);
   const [ctrl, setCtrl] = useState<SyncController | null>(null);
   const [voice, setVoice] = useState<VoiceController | null>(null);
-  const [model, setModel] = useState<Model | null>(null);
+  /** Every video that's on in the room, and who's in each. */
+  const [roomState, setRoomState] = useState<RoomState | null>(null);
   const [playing, setPlaying] = useState<MovieInfo | null>(null);
-  const [dismissed, setDismissed] = useState<string | null>(null);
+  /** "Watch together?" prompts closed on this side, by video. */
+  const [dismissed, setDismissed] = useState<string[]>([]);
   const [partners, setPartners] = useState<PartnerView[]>([]);
   const [partnerJoin, setPartnerJoin] = useState<PartnerView | null>(null);
   const [roomOpened, setRoomOpened] = useState<PartnerView | null>(null);
+  /** The video the "Delete …?" pop-up asks about. */
+  const [deleting, setDeleting] = useState<MovieInfo | null>(null);
+  // Updates are automatic and never hold up opening Hearth: see UpdateProgress.
   const update = useUpdate();
-  // At launch, wait up to 3 s for the update check so nobody starts something
-  // only to have it cut off by the update screen a moment later.
-  const [checkWaited, setCheckWaited] = useState(false);
-  useEffect(() => {
-    const t = setTimeout(() => setCheckWaited(true), 3000);
-    return () => clearTimeout(t);
-  }, []);
   const wasJoinable = useRef<Record<string, boolean>>({});
   const sessionRef = useRef<Session | null>(null);
   sessionRef.current = session;
-  const playingRef = useRef<MovieInfo | null>(null);
-  playingRef.current = playing;
   const ctrlRef = useRef<SyncController | null>(null);
   ctrlRef.current = ctrl;
-  const roomMoviesRef = useRef<MovieInfo[]>([]);
   const voiceRef = useRef<VoiceController | null>(null);
   voiceRef.current = voice;
   /** The last member list, kept outside React so quick changes are compared in order. */
@@ -66,7 +66,7 @@ export default function App() {
         setPartners((old) =>
           list.map(
             (p) =>
-              old.find((o) => o.id === p.id) ?? { id: p.id, name: p.name, online: false, hosting: false, busy: false, checked: false },
+              old.find((o) => o.id === p.id) ?? { id: p.id, name: p.name, avatar: "", online: false, hosting: false, busy: false, checked: false },
           ),
         ),
       ),
@@ -91,7 +91,8 @@ export default function App() {
     api.streamBase().then(setBase);
     refreshLibrary();
     loadPartners();
-    api.getProfile().then((n) => {
+    api.getProfile().then(({ name: n, avatar: a }) => {
+      setAvatar(a ?? "");
       if (n) {
         setName(n);
         setScreen("home");
@@ -117,6 +118,8 @@ export default function App() {
             if (!old) setNotice(`${m.name} joined.`);
             else if (old.online && m.reconnecting) setNotice(`${m.name}'s connection dropped. Waiting for them to come back…`);
             else if (old.reconnecting && m.online) setNotice(`${m.name} is back.`);
+            // Joined or back: their voice starts on a fresh chain (see VoiceController.rejoined).
+            if (!old || (!old.online && m.online)) voiceRef.current?.rejoined(m.id);
           }
           for (const o of before) {
             if (o.id !== p.you && !p.members.some((m) => m.id === o.id)) {
@@ -143,6 +146,14 @@ export default function App() {
         setScreen("home");
         setNotice(p.reason);
         refreshLibrary();
+      }),
+      on<{ titles: string[]; days: number }>("library-expired", (p) => {
+        // Videos nobody opened for 28 days, removed by Hearth itself.
+        const n = p.titles.length;
+        const what = n === 1 ? shortTitle(p.titles[0]) : `${n} videos`;
+        setNotice(`Removed ${what} from this computer: not opened for ${p.days} days.`);
+        refreshLibrary();
+        refreshRemote();
       }),
       on("remote-library-changed", () => refreshRemote()),
       on("partners-changed", () => loadPartners()),
@@ -187,31 +198,25 @@ export default function App() {
   }, [notice]);
 
   function startSync(role: "host" | "guest") {
-    const c = new SyncController(role, name, () => {
-      const s = sessionRef.current;
-      if (!s || s.role !== "host") return [];
-      return s.members.filter((m) => !m.host).map((m) => ({ id: m.id, name: m.name, online: m.online, away: m.reconnecting }));
-    });
+    const c = new SyncController(
+      role,
+      name,
+      () => {
+        const s = sessionRef.current;
+        if (!s || s.role !== "host") return [];
+        return s.members.filter((m) => !m.host).map((m) => ({ id: m.id, name: m.name, online: m.online, away: m.reconnecting }));
+      },
+      undefined,
+      undefined,
+      () => sessionRef.current?.you ?? "",
+    );
     c.start();
-    c.subscribe((m) => {
-      setModel(m);
-      const now = playingRef.current;
-      // The host stopped the video while we were watching it.
-      if (!m.movieId && now && c.role === "guest") {
-        setPlaying(null);
-        setNotice(`${sessionRef.current?.hostName ?? "The host"} stopped the video.`);
-      }
-      // Both picked something at the same moment and the other pick won: follow it, so
-      // nobody is left on a player for a video the room isn't watching.
-      if (m.movieId && now && m.movieId !== now.id) {
-        const next =
-          roomMoviesRef.current.find((x) => x.id === m.movieId) ??
-          ({ id: m.movieId, title: m.title, duration: m.duration, size: 0, status: "missing", progress: 0, hasThumb: false } as MovieInfo);
-        setPlaying(next);
-        setDismissed(next.id);
-        if (m.openedBy && m.openedBy !== name) setNotice(`${m.openedBy} switched to ${next.title}.`);
-        if (c.role === "guest" && next.status !== "ready") api.download(next.id).catch((e) => setNotice(errText(e)));
-      }
+    // Each video is its own little room: nobody else's start, switch or leave moves this
+    // person's player. They only get asked ("Watch together?") while watching nothing.
+    c.subscribe((st) => {
+      setRoomState(st);
+      // Forget closed prompts for videos that are over, so a fresh start asks again.
+      setDismissed((d) => (d.every((id) => st.videos.some((v) => v.movieId === id)) ? d : d.filter((id) => st.videos.some((v) => v.movieId === id))));
     });
     setCtrl((old) => {
       old?.stop();
@@ -246,9 +251,9 @@ export default function App() {
       old?.stop();
       return null;
     });
-    setModel(null);
+    setRoomState(null);
     setPlaying(null);
-    setDismissed(null);
+    setDismissed([]);
     setJoinRequests([]);
     membersRef.current = [];
   }
@@ -265,10 +270,17 @@ export default function App() {
       .catch(() => {});
   }
 
-  async function saveName(n: string) {
-    await api.setProfile(n);
+  async function saveName(n: string, a: string) {
+    await api.setProfile(n, a);
     setName(n);
+    setAvatar(a);
     setScreen("home");
+  }
+
+  async function saveProfile(n: string, a: string) {
+    await api.setProfile(n, a);
+    setName(n);
+    setAvatar(a);
   }
 
   function hosted(invite: string) {
@@ -303,73 +315,73 @@ export default function App() {
   }
 
   const roomMovies = session?.role === "host" ? library.filter((m) => m.status === "ready") : remote;
-  roomMoviesRef.current = roomMovies;
 
+  /** Start a video, or walk into it if someone is already watching it. */
   function pick(m: MovieInfo) {
     if (!ctrl) return;
     ctrl.open(m);
-    setDismissed(m.id);
     setPlaying(m);
     if (session?.role === "guest" && m.status !== "ready") api.download(m.id).catch((e) => setNotice(errText(e)));
   }
 
+  /** Out of this video; anyone else in it carries on. */
   function closePlayer() {
-    if (ctrl?.role === "host") ctrl.stopMovie();
-    setDismissed(model?.movieId ?? null);
+    ctrl?.leave();
     setPlaying(null);
     refreshLibrary();
     refreshRemote();
   }
 
-  // "Abhinav started Titanic. Watch together?"
-  const invite =
-    model?.movieId && !playing && dismissed !== model.movieId
-      ? roomMovies.find((m) => m.id === model.movieId) ??
-        ({ id: model.movieId, title: model.title, duration: model.duration, size: 0, status: "missing", progress: 0, hasThumb: false } as MovieInfo)
-      : null;
+  const movieOf = (v: Model) =>
+    roomMovies.find((m) => m.id === v.movieId) ??
+    ({ id: v.movieId!, title: v.title, duration: v.duration, size: 0, status: "missing", progress: 0, hasThumb: false } as MovieInfo);
+  // "Meera started Ember. Watch together?" for someone who's watching nothing.
+  const myId = ctrl?.myId ?? "";
+  const asked = !playing ? roomState?.videos.find((v) => v.invited.includes(myId) && !dismissed.includes(v.movieId!)) : undefined;
+  const invite = asked ? movieOf(asked) : null;
+  /** Who is watching what, for the library cards: sync ids are "" for the host. */
+  const watchers: Record<string, Member[]> = {};
+  for (const v of roomState?.videos ?? []) {
+    watchers[v.movieId!] = (session?.members ?? []).filter((m) => v.members.includes(m.host ? "" : m.id));
+  }
 
-  const mustUpdate = updateRequired(update);
-  // A required update blocks everything, except a room that's already going: that
-  // finishes first, and the update screen takes over once they leave.
-  if (mustUpdate && update && !session)
-    return (
-      <>
-        <UpdateScreen status={update} />
-        <WindowControls />
-      </>
-    );
-  if (screen === "loading" || (!checkWaited && (!update || update.phase === "checking")))
+  if (screen === "loading")
     return (
       <>
         <div className="splash" data-tauri-drag-region />
-        <WindowControls />
+        {!WEB && <WindowControls />}
       </>
     );
   if (screen === "welcome")
     return (
       <>
         <Welcome onDone={saveName} />
-        <WindowControls />
+        {!WEB && <WindowControls />}
       </>
     );
 
   return (
     <>
-      {screen === "room" && session ? (
+      {!WEB && screen === "room" && session ? (
         <Room
           me={name}
           session={session}
           voice={voice}
           base={base}
           movies={roomMovies}
+          watchers={watchers}
           partnerNames={partners.map((p) => p.name)}
           onPick={pick}
+          onDelete={setDeleting}
           onImported={refreshLibrary}
           onLeave={leave}
+          onProfile={() => setProfileOpen(true)}
         />
       ) : (
         <Home
           name={name}
+          avatar={avatar}
+          onProfile={() => setProfileOpen(true)}
           base={base}
           library={library}
           partners={partners}
@@ -386,10 +398,11 @@ export default function App() {
           onHost={() => setModal("hosting")}
           onJoin={() => setModal("join")}
           onImported={refreshLibrary}
+          onDelete={setDeleting}
         />
       )}
 
-      {modal === "hosting" && (
+      {!WEB && modal === "hosting" && (
         <HostingModal
           onReady={hosted}
           onCancel={() => {
@@ -398,7 +411,7 @@ export default function App() {
           }}
         />
       )}
-      {modal === "join" && <JoinModal onJoined={joined} onCancel={() => setModal(null)} />}
+      {!WEB && modal === "join" && <JoinModal onJoined={joined} onCancel={() => setModal(null)} />}
       {partnerJoin && <PartnerJoinModal partner={partnerJoin} onJoined={joined} onCancel={() => setPartnerJoin(null)} />}
       {joinRequests[0] && (
         <JoinRequestModal
@@ -418,26 +431,34 @@ export default function App() {
           base={base}
           ctrl={ctrl}
           voice={voice}
+          roomState={roomState}
           hostName={session.hostName}
           members={session.members}
           you={session.you}
           onClose={closePlayer}
+          onProfile={() => setProfileOpen(true)}
         />
       )}
       {invite && (
         <Toast
           actions={
             <>
-              <button className="btn red small" onClick={() => setPlaying(invite)}>
+              <button className="btn red small" onClick={() => pick(invite)}>
                 <Play /> Watch together
               </button>
-              <button className="btn ghost small" onClick={() => setDismissed(invite.id)}>
+              <button
+                className="btn ghost small"
+                onClick={() => {
+                  setDismissed((d) => [...d, invite.id]);
+                  ctrl?.decline(invite.id);
+                }}
+              >
                 Not now
               </button>
             </>
           }
         >
-          <b>{model?.openedBy || "The host"}</b> started <b>{invite.title}</b>. Watch together?
+          <b>{asked?.openedBy || "Someone"}</b> started <b title={invite.title}>{shortTitle(invite.title)}</b>. Watch together?
         </Toast>
       )}
       {roomOpened && onHome && !modal && !partnerJoin && !invite && (
@@ -463,12 +484,28 @@ export default function App() {
         </Toast>
       )}
       {notice && !invite && <Toast>{notice}</Toast>}
-      {mustUpdate && session && (
-        <div className="update-banner">
-          Hearth {update?.version} is out and has to be installed. It'll start when you leave the room.
-        </div>
+      {deleting && (
+        <DeleteModal
+          movie={deleting}
+          note={
+            session?.role === "guest"
+              ? `This removes your copy from this computer. While ${session.hostName} still has it, you can download it again.`
+              : session
+                ? "This removes it from this computer. Anyone in the room who hasn't downloaded it can't watch it from you any more."
+                : "This removes it from this computer. Anyone who has their own copy keeps it."
+          }
+          onCancel={() => setDeleting(null)}
+          onDone={() => {
+            setDeleting(null);
+            refreshLibrary();
+            refreshRemote();
+          }}
+        />
       )}
-      <WindowControls />
+      {profileOpen && <ProfilePanel name={name} avatar={avatar} onSave={saveProfile} onClose={() => setProfileOpen(false)} />}
+      {/* Out of the way while a video plays; the download carries on regardless. */}
+      {!WEB && !playing && <UpdateProgress status={update} />}
+      {!WEB && <WindowControls />}
     </>
   );
 }
