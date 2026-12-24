@@ -3,7 +3,9 @@
 // An avatar is saved and sent as "style:seed"; everyone draws the same picture from it.
 // "" means the first letter of the name, the default. The Rust side checks the same
 // list (clean_avatar in net.rs), so keep the two in step.
-import { Avatar, Style } from "@dicebear/core";
+// The lite entry skips the schema checks (about half the library): the styles are the
+// files below and the seed is checked by SEED, so there is nothing from outside to check.
+import { Avatar, Style } from "@dicebear/core/lite";
 import bears from "@dicebear/styles/bears.json";
 import cats from "@dicebear/styles/cats.json";
 import dogs from "@dicebear/styles/dogs.json";
