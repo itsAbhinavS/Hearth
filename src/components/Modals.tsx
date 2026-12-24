@@ -1,90 +1,96 @@
-import { useEffect, useState } from "react";
-import { api, errText, isCancelled, on, MovieInfo } from "../api";
+import { useEffect, useRef, useState } from "react";
+import { client, errText, local, MovieInfo } from "../api";
+import { findToken } from "../shared/token";
 import { Trash } from "../icons";
 
-export function HostingModal({ onReady, onCancel }: { onReady: (invite: string) => void; onCancel: () => void }) {
+const LAST_TOKEN = "hearth-web-token";
+
+/** The token used last, so joining again is one click. */
+export function lastToken(): string {
+  try {
+    return localStorage.getItem(LAST_TOKEN) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * Joining Hearth Server with the token its host copied from the app. `auto` joins
+ * straight away (the page was reloaded while connected).
+ */
+export function JoinModal({ auto, onJoined, onCancel }: { auto?: string; onJoined: (token: string) => void; onCancel: () => void }) {
+  const [text, setText] = useState(auto ?? lastToken());
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const alive = useRef(true);
+  const token = findToken(text);
+
+  async function join(t: string) {
+    setError("");
+    setBusy(true);
+    try {
+      await client.join(t);
+      if (!alive.current) return;
+      try {
+        localStorage.setItem(LAST_TOKEN, t);
+      } catch {
+        /* storage blocked */
+      }
+      onJoined(t);
+    } catch (err) {
+      if (!alive.current) return;
+      setError(errText(err));
+      setBusy(false);
+    }
+  }
+
   useEffect(() => {
-    let cancelled = false;
-    api
-      .hostStart()
-      .then((invite) => !cancelled && onReady(invite))
-      .catch((e) => !cancelled && !isCancelled(e) && setError(errText(e)));
+    alive.current = true;
+    if (auto) void join(auto);
     return () => {
-      cancelled = true;
+      alive.current = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  return (
-    <div className="modal-back">
-      <div className="modal">
-        <h2>{error ? "Couldn't start the room" : "Creating your room…"}</h2>
-        {error ? (
-          <p className="error">{error}</p>
-        ) : (
-          <>
-            <div className="spinner" />
-            <p className="muted">Getting your computer ready. This takes a few seconds.</p>
-          </>
-        )}
-        <div className="modal-actions">
-          <button className="btn ghost" onClick={onCancel}>
-            {error ? "Close" : "Cancel"}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-export function JoinModal({ onJoined, onCancel }: { onJoined: (hostName: string) => void; onCancel: () => void }) {
-  const [invite, setInvite] = useState("");
-  const [stage, setStage] = useState<"enter" | "finding" | "waiting">("enter");
-  const ready = /hearth-/i.test(invite) && invite.replace(/\s/g, "").length > 30;
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    const un = on("join-waiting", () => setStage("waiting"));
-    return () => {
-      un.then((f) => f());
-    };
-  }, []);
-
-  async function submit(e: React.FormEvent) {
+  function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!ready || stage !== "enter") return;
-    setError("");
-    setStage("finding");
-    try {
-      const info = await api.join(invite);
-      onJoined(info.hostName);
-    } catch (err) {
-      if (isCancelled(err)) return;
-      setError(errText(err));
-      setStage("enter");
-    }
+    if (token && !busy) void join(token);
   }
 
   function cancel() {
-    if (stage !== "enter") api.leave();
+    if (busy) client.leave();
     onCancel();
   }
+
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => e.key === "Escape" && cancel();
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  });
 
   return (
     <div className="modal-back">
       <form className="modal" onSubmit={submit}>
-        <h2>Join a room</h2>
-        {stage === "enter" ? (
+        <h2>{busy ? "Joining…" : "Join a server"}</h2>
+        {busy ? (
           <>
-            <p className="muted">Paste the invite the host sent you.</p>
+            <div className="spinner" />
+            <p className="muted" style={{ textAlign: "center" }}>
+              Finding the server. This takes a few seconds.
+            </p>
+          </>
+        ) : (
+          <>
+            <p className="muted">Paste the token from Hearth Server. Whoever runs it can copy it from the app.</p>
             <textarea
               autoFocus
               className="input invite"
-              rows={3}
+              rows={2}
               spellCheck={false}
-              value={invite}
-              onChange={(e) => setInvite(e.target.value)}
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              onFocus={(e) => e.currentTarget.select()}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.shiftKey) {
                   e.preventDefault();
@@ -95,109 +101,18 @@ export function JoinModal({ onJoined, onCancel }: { onJoined: (hostName: string)
             />
             {error && <p className="error">{error}</p>}
           </>
-        ) : (
-          <>
-            <div className="spinner" />
-            <p className="muted" style={{ textAlign: "center" }}>
-              {stage === "finding" ? "Connecting to the host…" : "Waiting for the host to let you in…"}
-            </p>
-          </>
         )}
         <div className="modal-actions">
           <button type="button" className="btn ghost" onClick={cancel}>
             Cancel
           </button>
-          {stage === "enter" && (
-            <button className="btn red" disabled={!ready}>
+          {!busy && (
+            <button className="btn red" disabled={!token}>
               Join
             </button>
           )}
         </div>
       </form>
-    </div>
-  );
-}
-
-export function JoinRequestModal({
-  name,
-  waiting = 0,
-  onAnswer,
-}: {
-  name: string;
-  /** More people asking after this one. */
-  waiting?: number;
-  onAnswer: (accept: boolean, remember: boolean) => void;
-}) {
-  const [remember, setRemember] = useState(true);
-  return (
-    <div className="modal-back">
-      <div className="modal">
-        <h2>{name} wants to join</h2>
-        <p className="muted">They'll see your library and watch together with everyone in the room.</p>
-        <label className="check">
-          <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
-          <span>
-            Remember {name}. Next time they can join from their Home screen, without an invite.
-          </span>
-        </label>
-        {waiting > 0 && (
-          <p className="muted queue-note">
-            {waiting === 1 ? "1 more person is" : `${waiting} more people are`} waiting to join after {name}.
-          </p>
-        )}
-        <div className="modal-actions">
-          <button className="btn ghost" onClick={() => onAnswer(false, false)}>
-            Decline
-          </button>
-          <button className="btn red" onClick={() => onAnswer(true, remember)}>
-            Let them in
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/** Joining a remembered person's room directly: no invite, no waiting for approval. */
-export function PartnerJoinModal({
-  partner,
-  onJoined,
-  onCancel,
-}: {
-  partner: { id: string; name: string };
-  onJoined: (hostName: string) => void;
-  onCancel: () => void;
-}) {
-  const [error, setError] = useState("");
-  useEffect(() => {
-    let cancelled = false;
-    api
-      .joinPartner(partner.id)
-      .then((info) => !cancelled && onJoined(info.hostName))
-      .catch((e) => !cancelled && !isCancelled(e) && setError(errText(e)));
-    return () => {
-      cancelled = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  return (
-    <div className="modal-back">
-      <div className="modal">
-        <h2>{error ? "Couldn't join" : `Joining ${partner.name}'s room…`}</h2>
-        {error ? <p className="error">{error}</p> : <div className="spinner" />}
-        <div className="modal-actions">
-          <button
-            className="btn ghost"
-            onClick={() => {
-              if (!error) api.leave();
-              onCancel();
-            }}
-          >
-            {error ? "Close" : "Cancel"}
-          </button>
-        </div>
-      </div>
     </div>
   );
 }
@@ -217,36 +132,33 @@ export function Toast({
   );
 }
 
-/** "Delete Ember?" Only this computer's copy goes; `note` says what that means here. */
-export function DeleteModal({ movie, note, onDone, onCancel }: { movie: MovieInfo; note: string; onDone: () => void; onCancel: () => void }) {
+/** "Remove Ember?" It only leaves Hearth: the file stays on this computer. */
+export function DeleteModal({ movie, onDone, onCancel }: { movie: MovieInfo; onDone: () => void; onCancel: () => void }) {
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
   async function remove() {
     setBusy(true);
-    setError("");
-    try {
-      await api.deleteMovie(movie.id);
-      onDone();
-    } catch (e) {
-      setError(errText(e));
-      setBusy(false);
-    }
+    await local.remove(movie.id);
+    onDone();
   }
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => e.key === "Escape" && onCancel();
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [onCancel]);
   return (
     <div className="modal-back">
       <div className="modal">
-        <h2>Delete this video?</h2>
+        <h2>Remove this video?</h2>
         <b className="clip delete-title" title={movie.title}>
           {movie.title}
         </b>
-        <p className="muted">{note}</p>
-        {error && <p className="error">{error}</p>}
+        <p className="muted">It leaves Hearth for everyone. The file stays on your computer, and you can add it again any time.</p>
         <div className="modal-actions">
           <button className="btn ghost" onClick={onCancel} disabled={busy}>
             Cancel
           </button>
           <button className="btn red" onClick={remove} disabled={busy}>
-            <Trash /> {busy ? "Deleting…" : "Delete"}
+            <Trash /> Remove
           </button>
         </div>
       </div>

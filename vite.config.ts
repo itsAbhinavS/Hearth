@@ -1,12 +1,9 @@
-import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
-const shim = fileURLToPath(new URL("./src/web/tauri-shim.ts", import.meta.url));
-
-// `vite build --mode web` (npm run build:web) makes the web version for GitHub Pages:
-// served from /Hearth/, every Tauri module swapped for src/web/tauri-shim.ts, and
-// VITE_HEARTH_WEB set so the desktop-only paths drop out (src/platform.ts).
+// `vite build --mode web` (npm run build:web) makes Hearth web for GitHub Pages:
+// served from /Hearth/, with VITE_HEARTH_WEB set so only the web screens are built
+// (src/platform.ts, src/main.tsx). The plain build is Hearth Server, the Windows app.
 export default defineConfig(({ mode }) => {
   const web = mode === "web";
   return {
@@ -14,14 +11,6 @@ export default defineConfig(({ mode }) => {
     clearScreen: false,
     base: web ? "/Hearth/" : "/",
     define: web ? { "import.meta.env.VITE_HEARTH_WEB": JSON.stringify("1") } : {},
-    resolve: web
-      ? {
-          alias: [
-            { find: /^@tauri-apps\/api\/(core|event|window|webview)$/, replacement: shim },
-            { find: /^@tauri-apps\/plugin-dialog$/, replacement: shim },
-          ],
-        }
-      : {},
     build: web
       ? {
           outDir: "dist-web",

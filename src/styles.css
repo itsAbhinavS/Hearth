@@ -112,13 +112,6 @@ p {
 .btn.red:hover:not(:disabled) {
   background: var(--red-hover);
 }
-.btn.white {
-  background: #fff;
-  color: #000;
-}
-.btn.white:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.8);
-}
 .btn.grey {
   background: rgba(109, 109, 110, 0.7);
   color: #fff;
@@ -297,9 +290,6 @@ p {
   opacity: 0;
   transition: opacity 0.3s;
 }
-.topbar.solid::after {
-  opacity: 1;
-}
 .topbar-left,
 .topbar-right {
   display: flex;
@@ -334,9 +324,6 @@ p {
   background: var(--red);
   position: relative;
 }
-.avatar.blue {
-  background: #2b6ee5;
-}
 .dot {
   position: absolute;
   right: -3px;
@@ -349,31 +336,6 @@ p {
 }
 .dot.on {
   background: var(--green);
-}
-/* The host's invite, shown in the room until someone joins. */
-.invite-box {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  max-width: 640px;
-  padding: 8px 8px 8px 14px;
-  border-radius: 6px;
-  background: rgba(0, 0, 0, 0.45);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-}
-.invite-box code {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
-  font-size: 13px;
-  color: #ddd;
-  user-select: all;
-}
-.invite-box .btn {
-  flex: none;
 }
 .crash {
   height: 100%;
@@ -404,33 +366,6 @@ p {
     radial-gradient(ellipse at 75% 30%, rgba(229, 9, 20, 0.350) 0%, rgba(229, 9, 20, 0.340) 5.5%, rgba(229, 9, 20, 0.314) 11%, rgba(229, 9, 20, 0.274) 16.5%, rgba(229, 9, 20, 0.227) 22%, rgba(229, 9, 20, 0.175) 27.5%, rgba(229, 9, 20, 0.123) 33%, rgba(229, 9, 20, 0.076) 38.5%, rgba(229, 9, 20, 0.036) 44%, rgba(229, 9, 20, 0.010) 49.5%, rgba(229, 9, 20, 0.000) 55%),
     radial-gradient(ellipse at 20% 80%, rgba(120, 20, 10, 0.350) 0%, rgba(120, 20, 10, 0.340) 6%, rgba(120, 20, 10, 0.314) 12%, rgba(120, 20, 10, 0.274) 18%, rgba(120, 20, 10, 0.227) 24%, rgba(120, 20, 10, 0.175) 30%, rgba(120, 20, 10, 0.123) 36%, rgba(120, 20, 10, 0.076) 42%, rgba(120, 20, 10, 0.036) 48%, rgba(120, 20, 10, 0.010) 54%, rgba(120, 20, 10, 0.000) 60%),
     linear-gradient(135deg, #1b0506, #0b0b0b 60%);
-}
-.hero-shade {
-  position: absolute;
-  inset: 0;
-  /* Eased fades (no hard stop) so the shade never shows a line across the image. */
-  background: linear-gradient(0deg, rgba(20, 20, 20, 1) 0%, rgba(20, 20, 20, 1.000) 2%, rgba(20, 20, 20, 0.972) 6.8%, rgba(20, 20, 20, 0.896) 11.6%, rgba(20, 20, 20, 0.784) 16.4%, rgba(20, 20, 20, 0.648) 21.2%, rgba(20, 20, 20, 0.500) 26%, rgba(20, 20, 20, 0.352) 30.8%, rgba(20, 20, 20, 0.216) 35.6%, rgba(20, 20, 20, 0.104) 40.4%, rgba(20, 20, 20, 0.028) 45.2%, rgba(20, 20, 20, 0.000) 50%),
-    linear-gradient(90deg, rgba(0, 0, 0, 0.750) 0%, rgba(0, 0, 0, 0.729) 6%, rgba(0, 0, 0, 0.672) 12%, rgba(0, 0, 0, 0.588) 18%, rgba(0, 0, 0, 0.486) 24%, rgba(0, 0, 0, 0.375) 30%, rgba(0, 0, 0, 0.264) 36%, rgba(0, 0, 0, 0.162) 42%, rgba(0, 0, 0, 0.078) 48%, rgba(0, 0, 0, 0.021) 54%, rgba(0, 0, 0, 0.000) 60%);
-}
-.hero-content {
-  position: relative;
-  padding: 0 var(--gutter) 9vh;
-  max-width: 720px;
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-}
-.hero-content h1 {
-  font-size: 56px;
-  font-weight: 900;
-  line-height: 1.02;
-  letter-spacing: -0.01em;
-  text-wrap: balance;
-}
-.hero-content p {
-  font-size: 19px;
-  color: #ddd;
-  line-height: 1.45;
 }
 .hero-actions {
   display: flex;
@@ -473,9 +408,6 @@ p {
   line-height: 1.02;
   letter-spacing: -0.01em;
   text-wrap: balance;
-}
-.room-intro .invite-room-left {
-  margin-top: -10px;
 }
 .home-intro .hero-actions {
   margin-top: 0;
@@ -616,55 +548,71 @@ p {
   opacity: 1;
   transform: translate(-50%, -50%) scale(1);
 }
-/* People watching this video right now: their faces and a red "Watching" pill. */
-.card .card-live {
+/* Someone is watching this video now: an eye in the corner. Hover or tap it for who. */
+.card .card-eye {
   position: absolute;
   top: 8px;
   left: 8px;
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 3px 9px 3px 3px;
-  border-radius: 999px;
-  background: rgba(20, 20, 20, 0.82);
-  backdrop-filter: blur(6px);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-.card .card-live::after {
-  content: "";
-  width: 7px;
-  height: 7px;
+  width: 30px;
+  height: 30px;
   border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 16px;
+  color: #fff;
   background: var(--red);
   box-shadow: 0 0 0 0 rgba(229, 9, 20, 0.6);
-  animation: live-pulse 1.6s ease-out infinite;
-  order: -1;
-  margin-left: 4px;
+  animation: live-pulse 1.8s ease-out infinite;
+  cursor: default;
+  outline: none;
+  z-index: 1;
 }
-.card .card-live-faces {
-  display: inline-flex;
+.card .card-eye-tip {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  width: max-content;
+  max-width: 210px;
+  padding: 7px 10px;
+  border-radius: 6px;
+  background: rgba(16, 16, 16, 0.94);
+  backdrop-filter: blur(6px);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--muted);
+  opacity: 0;
+  transform: translateY(-3px);
+  pointer-events: none;
+  transition: opacity 0.15s, transform 0.15s;
 }
-.card .card-live .avatar {
-  width: 20px;
-  height: 20px;
-  font-size: 10px;
-  border-radius: 50%;
+.card .card-eye-tip b {
   color: #fff;
-  box-shadow: 0 0 0 2px rgba(20, 20, 20, 0.9);
+  font-size: 13px;
 }
-.card .card-live .avatar + .avatar {
-  margin-left: -5px;
+.card .card-eye:hover .card-eye-tip,
+.card .card-eye:focus-visible .card-eye-tip,
+.card .card-eye:focus .card-eye-tip {
+  opacity: 1;
+  transform: none;
 }
 @keyframes live-pulse {
   70% {
-    box-shadow: 0 0 0 6px rgba(229, 9, 20, 0);
+    box-shadow: 0 0 0 7px rgba(229, 9, 20, 0);
   }
   100% {
     box-shadow: 0 0 0 0 rgba(229, 9, 20, 0);
   }
+}
+/* Whose video it is, in the shared library. */
+.card .card-owner {
+  min-width: 0;
+  max-width: 45%;
+  color: #e6e6e6;
+  font-weight: 600;
 }
 /* In the player: people in the room who are in another video (or none). */
 .people .avatar.elsewhere {
@@ -758,17 +706,6 @@ p {
   margin-bottom: 4px;
 }
 
-.import-card {
-  aspect-ratio: 16 / 9;
-  border-radius: 4px;
-  background: var(--bg-2);
-  padding: 16px;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  gap: 8px;
-  font-size: 13px;
-}
 .progress {
   height: 4px;
   background: #444;
@@ -814,17 +751,6 @@ p {
   display: flex;
   gap: 10px;
   justify-content: flex-end;
-}
-.big-code {
-  font-size: 54px;
-  font-weight: 900;
-  letter-spacing: 0.25em;
-  text-align: center;
-  color: #fff;
-  padding: 8px 0 8px 0.25em;
-  background: #000;
-  border-radius: 6px;
-  border: 1px solid #333;
 }
 .spinner {
   width: 46px;
@@ -1166,6 +1092,9 @@ p {
 .avatar.slot-4 {
   background: #d07418;
 }
+.avatar.slot-5 {
+  background: #c2367a;
+}
 .dot.away {
   background: #e5a50a;
 }
@@ -1226,15 +1155,6 @@ p {
   font-size: 13px;
   color: #e5a50a;
 }
-.invite-room-left {
-  margin-top: 10px;
-  font-size: 14px;
-  color: var(--muted);
-}
-.queue-note {
-  margin-top: 4px;
-  font-size: 13px;
-}
 
 /* ---------- voice ---------- */
 .mic-btn {
@@ -1286,89 +1206,6 @@ svg {
 .dropzone .plus svg {
   width: 38px;
   height: 38px;
-}
-
-/* ---------- remembered friends and family ---------- */
-.partners {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  margin-top: 26px;
-}
-.partner-card {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 12px 10px 10px;
-  border-radius: 10px;
-  background: rgba(20, 20, 20, 0.72);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  backdrop-filter: blur(6px);
-  transition: border-color 0.2s, box-shadow 0.2s;
-}
-.partner-card.live {
-  border-color: var(--green);
-  box-shadow: 0 0 18px rgba(70, 211, 105, 0.25);
-}
-.partner-card .avatar {
-  width: 38px;
-  height: 38px;
-  font-size: 17px;
-}
-.partner-info {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 120px;
-}
-.partner-info b {
-  font-size: 15px;
-}
-.partner-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  color: var(--muted, #b3b3b3);
-}
-.partner-status .d {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: #666;
-}
-.partner-status .d.on {
-  background: var(--green);
-}
-.partner-card .icon-btn.forget {
-  font-size: 17px;
-  color: #8c8c8c;
-}
-.partner-card .icon-btn.forget:hover {
-  color: #fff;
-}
-.partner-confirm {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-}
-.check {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  margin: 4px 0 8px;
-  font-size: 14px;
-  color: #ddd;
-  cursor: pointer;
-  text-align: left;
-}
-.check input {
-  margin-top: 3px;
-  width: 16px;
-  height: 16px;
-  accent-color: var(--red);
-  flex-shrink: 0;
 }
 
 /* ---------- window chrome (no native title bar) ---------- */
@@ -1441,15 +1278,6 @@ svg {
 /* Fullscreen video: no window controls at all. */
 :root:fullscreen .window-controls {
   display: none;
-}
-/* Screens without a top bar still need somewhere to drag the window from. */
-.drag-strip {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: var(--bar-h);
-  z-index: 1;
 }
 
 /* ---------- scrollbars ---------- */
@@ -1820,24 +1648,6 @@ span.clip {
 html.web {
   --controls-w: 0px;
 }
-/* Host and Join are shown but switched off until the web version can do them. */
-.btn .soon {
-  margin-left: 2px;
-  padding: 3px 7px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.16);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-.btn:disabled .soon {
-  /* Keeps the badge readable while the button itself is dimmed. */
-  background: rgba(255, 255, 255, 0.24);
-}
-.btn:disabled:active {
-  transform: none;
-}
 .get-app {
   align-self: flex-start;
   display: inline-flex;
@@ -1855,13 +1665,6 @@ html.web {
   color: #fff;
   border-color: rgba(255, 255, 255, 0.5);
   outline: none;
-}
-.dropzone.off,
-.dropzone.off:hover {
-  cursor: default;
-  border-color: #3a3a3a;
-  color: var(--dim);
-  background: none;
 }
 html.web .btn:focus-visible,
 html.web .me-chip:focus-visible,
@@ -1943,6 +1746,67 @@ html.web .avatar-option:focus-visible {
     justify-content: center;
   }
 }
+/* Phones in the room: the logo and Leave on one row, everyone and the mic on the next. */
+@media (max-width: 640px) {
+  html.web .room .topbar {
+    height: auto;
+    flex-wrap: wrap;
+    row-gap: 10px;
+    padding-top: 10px;
+    padding-bottom: 10px;
+  }
+  html.web .room .topbar-left {
+    height: 40px;
+  }
+  html.web .room .topbar-right {
+    display: contents;
+  }
+  html.web .room .reconnecting {
+    display: none;
+  }
+  html.web .room .room-leave {
+    order: 1;
+    height: 40px;
+    padding: 0 14px;
+  }
+  html.web .room .room-cluster {
+    order: 2;
+    flex: 1 0 100%;
+    justify-content: space-between;
+    height: 46px;
+  }
+  html.web .room-cluster .people {
+    gap: 10px;
+  }
+  html.web .room-cluster .avatar {
+    width: 30px;
+    height: 30px;
+  }
+  html.web .room-intro {
+    padding-top: 128px;
+  }
+  html.web .room-intro h1 {
+    font-size: 32px;
+  }
+}
+/* Narrow phones with a full server: smaller faces, and the count makes way. */
+@media (max-width: 374px) {
+  html.web .room-cluster {
+    gap: 8px;
+    padding-left: 10px;
+  }
+  html.web .room-cluster .people {
+    gap: 6px;
+  }
+  html.web .room-cluster .avatar {
+    width: 27px;
+    height: 27px;
+    font-size: 12px;
+  }
+  html.web .room-cluster .people-count {
+    display: none;
+  }
+}
 /* Short screens (phones held sideways): let the whole page scroll instead of
    squeezing the library panel to nothing. */
 @media (max-height: 520px) {
@@ -1960,5 +1824,198 @@ html.web .avatar-option:focus-visible {
   }
   html.web .home .hero.backdrop {
     position: fixed;
+  }
+}
+
+/* ---------- small notes under the library and in the add pop-up ---------- */
+.upload-note {
+  font-size: 13px;
+  line-height: 1.45;
+}
+.empty.shelf-note {
+  padding: 14px 0 0;
+  font-size: 13px;
+}
+
+/* ---------- Hearth Server (the Windows app) ----------
+   One small window: start it, see it's on, copy the token. Nothing else. */
+.server {
+  position: relative;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background:
+    radial-gradient(120% 70% at 50% -10%, rgba(229, 9, 20, 0.22), transparent 60%),
+    var(--bg);
+}
+.server-bar {
+  flex: none;
+  height: 48px;
+  padding: 0 calc(var(--controls-w) + 12px) 0 20px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.server-tag {
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.server-main {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: grid;
+  place-items: center;
+  padding: 16px 24px 32px;
+}
+.server-card {
+  width: min(440px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.server-card h1 {
+  font-size: 28px;
+  font-weight: 800;
+}
+.server-card p {
+  font-size: 15px;
+  line-height: 1.55;
+}
+.server-card > .btn.big {
+  align-self: flex-start;
+  margin-top: 4px;
+}
+.server-renew {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--dim);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.server-renew:hover,
+.server-renew:focus-visible {
+  color: #fff;
+  text-decoration: underline;
+  outline: none;
+}
+.server-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 20px;
+  font-weight: 800;
+}
+.server-dot {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--dim);
+}
+.server-state.live .server-dot {
+  background: var(--green);
+  animation: server-pulse 2s ease-out infinite;
+}
+.server-state.starting .server-dot {
+  background: #e5a50a;
+  animation: server-blink 1s ease-in-out infinite alternate;
+}
+.server-state.offline .server-dot {
+  background: #ff6b6b;
+  animation: server-blink 1s ease-in-out infinite alternate;
+}
+@keyframes server-pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(70, 211, 105, 0.55);
+  }
+  70%,
+  100% {
+    box-shadow: 0 0 0 8px rgba(70, 211, 105, 0);
+  }
+}
+@keyframes server-blink {
+  to {
+    opacity: 0.35;
+  }
+}
+.server-stats {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.server-stats > div {
+  min-width: 0;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.05);
+}
+.server-stats dt {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.server-stats dd {
+  margin: 4px 0 0;
+  font-size: 19px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.server-stats dd .muted {
+  font-size: 14px;
+  font-weight: 600;
+}
+.server-token {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 6px 6px 12px;
+  border: 1px solid #333;
+  border-radius: var(--radius);
+  background: #0c0c0c;
+}
+.server-token code {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 13px;
+  color: #e6e6e6;
+  user-select: all;
+}
+.server-token .btn {
+  flex: none;
+}
+.server-hint {
+  margin-top: -6px;
+}
+.server-hint a {
+  color: #fff;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  white-space: nowrap;
+}
+.server-hint a svg {
+  vertical-align: -2px;
+}
+.server-stop {
+  align-self: flex-start;
+}
+@media (max-width: 440px) {
+  .server-stats {
+    grid-template-columns: 1fr 1fr;
   }
 }

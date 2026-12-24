@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { api, Member, MovieInfo } from "../api";
-import { Model, OWN_LINK, RoomState, SyncController } from "../sync";
+import type { Member, MovieInfo } from "../api";
+import { HIGH_WATER, Model, OWN_LINK, RoomState, SyncController } from "../sync";
 import type { VoiceController } from "../voice";
 import VoiceButton from "../components/VoiceButton";
 import People from "../components/People";
@@ -20,15 +20,19 @@ import {
 
 type Props = {
   movie: MovieInfo;
-  base: string;
+  /** Where the <video> streams it from (client/stream.ts). */
+  src: string;
   ctrl: SyncController;
   voice: VoiceController | null;
   /** Every video that's on, to show who is in this one and who is elsewhere. */
   roomState: RoomState | null;
-  /** Everyone in the room, the host first. */
+  /** Everyone connected to the server. */
   members: Member[];
   you: string;
-  hostName: string;
+  /** Whose computer the video plays from, for "Loading from …". */
+  from: string;
+  /** Seconds ready ahead of a position beyond the player's own buffer, and fetching ahead. */
+  source: { ahead: (pos: number) => number; prefetch: (pos: number) => void };
   onClose: () => void;
   onProfile: () => void;
 };
@@ -42,12 +46,13 @@ function fmt(t: number) {
   return (h ? `${h}:` : "") + `${mm}:${String(s).padStart(2, "0")}`;
 }
 
-export default function Player({ movie, base, ctrl, voice, roomState, members, you, hostName, onClose, onProfile }: Props) {
+export default function Player({ movie, src, ctrl, voice, roomState, members, you, from, source, onClose, onProfile }: Props) {
   const video = useRef<HTMLVideoElement>(null);
   const [model, setModel] = useState<Model>(ctrl.model);
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(movie.duration);
-  const [progress, setProgress] = useState(movie.status === "ready" ? 1 : movie.progress);
+  /** How much of the video the player holds, as a fraction (the seek bar's lighter part). */
+  const [progress, setProgress] = useState(0);
   const [stalled, setStalled] = useState(true);
   const [needsClick, setNeedsClick] = useState(false);
   const [idle, setIdle] = useState(false);
@@ -73,37 +78,36 @@ export default function Player({ movie, base, ctrl, voice, roomState, members, y
 
   useEffect(() => ctrl.subscribe(() => setModel(ctrl.model)), [ctrl]);
 
-  // Tell the host we're here, and how much is ready ahead of us.
+  // Tell the server we're here, and how many seconds are ready ahead of us. Nothing is
+  // downloaded for keeps, so "progress" is how full the buffer is towards starting again.
   useEffect(() => {
-    let alive = true;
-    const report = async () => {
+    const report = () => {
       const v = video.current;
       const pos = v ? v.currentTime : 0;
       let ahead = 0;
-      let prog = 0;
-      try {
-        const b = await api.bufferStatus(movie.id, pos);
-        ahead = b.ahead;
-        prog = b.progress;
-      } catch {
-        /* not in the library yet */
-      }
+      let held = 0;
       if (v) {
         for (let i = 0; i < v.buffered.length; i++) {
-          if (v.buffered.start(i) <= pos + 0.5 && v.buffered.end(i) > pos) ahead = Math.max(ahead, v.buffered.end(i) - pos);
+          if (v.buffered.start(i) <= pos + 0.5 && v.buffered.end(i) > pos) {
+            ahead = Math.max(ahead, v.buffered.end(i) - pos);
+            held = v.buffered.end(i);
+          }
         }
+        if (v.duration > 0 && v.buffered.length && pos + ahead >= v.duration - 0.5) ahead = Math.max(ahead, HIGH_WATER);
+        setProgress(v.duration > 0 ? Math.min(1, held / v.duration) : 0);
       }
-      if (!alive) return;
-      setProgress(prog);
-      ctrl.setLocal({ inPlayer: true, movieId: movie.id, ahead, progress: prog });
+      // What this tab holds beyond the player's own buffer counts too; keep fetching ahead.
+      ahead = Math.min(1e6, Math.max(ahead, source.ahead(pos)));
+      source.prefetch(pos);
+      ctrl.setLocal({ inPlayer: true, movieId: movie.id, ahead, progress: Math.min(1, ahead / HIGH_WATER) });
     };
     report();
     const t = window.setInterval(report, 500);
     return () => {
-      alive = false;
       clearInterval(t);
       ctrl.setLocal({ inPlayer: false, movieId: null, ahead: 0, progress: 0 });
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ctrl, movie.id]);
 
   // Follow the shared clock.
@@ -200,7 +204,7 @@ export default function Player({ movie, base, ctrl, voice, roomState, members, y
   } else if (model.waiting && model.waitReason === "loading") {
     wait =
       waitingForMe
-        ? { msg: `Loading from ${hostName}'s device…`, sub: "Please wait, everyone starts together.", pct }
+        ? { msg: `Loading from ${from}…`, sub: "Please wait, everyone starts together.", pct }
         : { msg: `${model.waitName} is still loading…`, sub: "Please wait patiently, it'll start for everyone.", pct };
   } else if (model.waiting && model.waitReason === "reconnecting") {
     wait =
@@ -241,7 +245,7 @@ export default function Player({ movie, base, ctrl, voice, roomState, members, y
     <div className={`player ${hideUi ? "idle" : ""}`} onMouseMove={poke} onClick={poke}>
       <video
         ref={video}
-        src={`${base}/movie/${movie.id}`}
+        src={src}
         preload="auto"
         onLoadedMetadata={(e) => setDuration(e.currentTarget.duration)}
         onWaiting={() => setStalled(true)}
@@ -337,7 +341,6 @@ export default function Player({ movie, base, ctrl, voice, roomState, members, y
             {fmt(shown)} / {fmt(dur)}
           </span>
           <span className="spacer" />
-          {progress < 1 && <span className="time">Downloaded {Math.floor(progress * 100)}%</span>}
           <button className="icon-btn fullscreen-btn" onClick={toggleFullscreen} title={fullscreen ? "Exit full screen (F)" : "Full screen (F)"}>
             {fullscreen ? <ArrowsInSimple /> : <ArrowsOutSimple />}
           </button>

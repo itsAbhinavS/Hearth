@@ -25,7 +25,6 @@ export default function Welcome({ onDone }: { onDone: (name: string, avatar: str
 
   return (
     <div className="welcome">
-      <div className="drag-strip" data-tauri-drag-region />
       <div className="welcome-glow" />
       {step === "intro" ? (
         <section className="intro">
@@ -35,7 +34,7 @@ export default function Welcome({ onDone }: { onDone: (name: string, avatar: str
           </h1>
           <p className="lede">
             Watch anything <em className="hl">in perfect sync</em> with <em className="hl">live voice chat</em>, straight
-            from your own PC with <em className="hl">no servers</em>. Made for{" "}
+            from your own computer with <em className="hl">nothing uploaded</em>. Made for{" "}
             <em className="hl warm">friends and family</em>.
           </p>
           <button className="btn red big" onClick={() => setStep("name")}>

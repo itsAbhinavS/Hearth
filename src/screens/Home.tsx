@@ -3,48 +3,24 @@ import type { MovieInfo } from "../api";
 import Logo from "../components/Logo";
 import MovieCard from "../components/MovieCard";
 import ImportZone from "../components/ImportZone";
-import Partners, { PartnerView } from "../components/Partners";
 import OverlayScrollbar from "../components/OverlayScrollbar";
 import { AvatarBox } from "../components/AvatarPicker";
-import { WEB, DESKTOP_DOWNLOAD } from "../platform";
+import { DESKTOP_DOWNLOAD } from "../platform";
+import { SignIn, WindowsLogo } from "../icons";
 
 type Props = {
   name: string;
   avatar: string;
   onProfile: () => void;
-  base: string;
+  /** Your own videos (on this computer). */
   library: MovieInfo[];
-  partners: PartnerView[];
-  onJoinPartner: (p: PartnerView) => void;
-  onForgetPartner: (id: string) => void;
-  onHost: () => void;
   onJoin: () => void;
-  onImported: () => void;
+  /** A card that needs something: "Allow" again, or find the file. */
+  onFix: (m: MovieInfo) => void;
   onDelete: (m: MovieInfo) => void;
 };
 
-import { Broadcast, LockSimple, SignIn, WindowsLogo } from "../icons";
-
-/** Marks a button the web version doesn't offer yet. */
-const Soon = () => <span className="soon">Soon</span>;
-
-/** The web version's "+" tile: adding videos needs the desktop app for now. */
-function WebAddTile() {
-  return (
-    <div className="dropzone off" aria-disabled="true">
-      <div>
-        <span className="plus">
-          <LockSimple />
-        </span>
-        Adding videos is coming
-        <br />
-        to the web soon
-      </div>
-    </div>
-  );
-}
-
-export default function Home({ name, avatar, onProfile, base, library, partners, onJoinPartner, onForgetPartner, onHost, onJoin, onImported, onDelete }: Props) {
+export default function Home({ name, avatar, onProfile, library, onJoin, onFix, onDelete }: Props) {
   // Only the library panel scrolls; the rest of Home stays put.
   const shelf = useRef<HTMLDivElement>(null);
   return (
@@ -52,9 +28,9 @@ export default function Home({ name, avatar, onProfile, base, library, partners,
       {/* Always Hearth's red glow, never a frame from a video. */}
       <div className="hero backdrop" />
 
-      <header className="topbar" data-tauri-drag-region>
+      <header className="topbar">
         <Logo />
-        <div className="topbar-right" data-tauri-drag-region>
+        <div className="topbar-right">
           <button className="me-chip" onClick={onProfile} title="Change your name or avatar">
             <AvatarBox avatar={avatar} name={name} />
             {name}
@@ -63,38 +39,27 @@ export default function Home({ name, avatar, onProfile, base, library, partners,
       </header>
 
       <section className="home-intro">
-        {WEB ? (
-          <p>Movies, shows or short clips, watched in sync with friends and family. This is the web preview: hosting, joining and adding videos are coming soon.</p>
-        ) : (
-          <p>Movies, shows or short clips. Host a room from your computer, or join someone with the invite they sent you.</p>
-        )}
+        <p>Movies, shows or short clips, watched in sync with friends and family. Join with the token from whoever runs Hearth Server.</p>
         <div className="hero-actions">
-          <button className="btn red big" onClick={onHost} disabled={WEB} title={WEB ? "Hosting is coming to the web soon" : undefined}>
-            <Broadcast /> Host
-            {WEB && <Soon />}
-          </button>
-          <button className="btn grey big" onClick={onJoin} disabled={WEB} title={WEB ? "Joining is coming to the web soon" : undefined}>
+          <button className="btn red big" onClick={onJoin}>
             <SignIn /> Join
-            {WEB && <Soon />}
           </button>
         </div>
-        {WEB && (
-          <a className="get-app" href={DESKTOP_DOWNLOAD} target="_blank" rel="noopener noreferrer">
-            <WindowsLogo /> Get the Windows app to watch together today
-          </a>
-        )}
-        <Partners partners={partners} onJoin={onJoinPartner} onForget={onForgetPartner} />
+        <a className="get-app" href={DESKTOP_DOWNLOAD} target="_blank" rel="noopener noreferrer">
+          <WindowsLogo /> Run your own: get Hearth Server for Windows
+        </a>
       </section>
 
       <section className="library-panel">
-        <h2 className="row-title">My library</h2>
+        <h2 className="row-title">My videos</h2>
         <div className="library-scroll" ref={shelf}>
           <div className="row">
-            {WEB ? <WebAddTile /> : <ImportZone onImported={onImported} />}
+            <ImportZone />
             {library.map((m) => (
-              <MovieCard key={m.id} movie={m} base={base} onDelete={() => onDelete(m)} />
+              <MovieCard key={m.id} movie={m} onClick={m.status !== "ready" ? () => onFix(m) : undefined} onDelete={() => onDelete(m)} />
             ))}
           </div>
+          {library.length > 0 && <p className="empty shelf-note">They stay on this computer. Others can watch them while you're connected.</p>}
         </div>
       </section>
       {/* Outside the panel: its backdrop blur would otherwise pin the fixed scrollbar to it. */}

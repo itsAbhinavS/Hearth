@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import { errText } from "../api";
-import { WEB } from "../platform";
 import AvatarPicker, { AvatarBox } from "./AvatarPicker";
 
 /** Opened from your own name or avatar: rename yourself or pick another picture. */
@@ -53,7 +52,7 @@ export default function ProfilePanel({
           </label>
         </div>
         <AvatarPicker name={draft || name} value={pick} onChange={setPick} />
-        <p className="profile-note">{WEB ? "Saved in this browser." : "Everyone in your room sees the change straight away."}</p>
+        <p className="profile-note">Saved in this browser. Anyone connected sees the change straight away.</p>
         {error && <p className="error">{error}</p>}
         <div className="modal-actions">
           <button type="button" className="btn ghost" onClick={onClose}>

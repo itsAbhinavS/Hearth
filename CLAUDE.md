@@ -1,23 +1,21 @@
 # Hearth
 
-Desktop app for friends and family in different places to watch videos (movies, shows, clips, anything) from the host's own computer in sync, with voice chat. No server: the host's PC is the host. README.md has the full design; this file holds the rules for working on the code.
+Hearth is for friends and family in different places to watch videos (movies, shows, clips, anything) in sync, with voice chat. Two parts: **Hearth Server**, the Windows app (one person runs it and shares its token), and **Hearth web** in the browser (everyone joins with the token, adds videos from their own computer, and watches). Videos are never uploaded: the owner's browser serves them through the server while people watch. README.md has the full design; this file holds the rules for working on the code.
 
 ## Stack
 
-- Tauri 2 desktop app: Rust core in `src-tauri/`, React 19 + TypeScript + Vite UI in `src/`
-- P2P: iroh (QUIC) with the ALPN `hearth/1`. A room is the host plus up to 4 guests (`MAX_PEOPLE` = 5 in `net.rs`), each guest connected to the host only; the host relays sync, mic state and voice. The host shares an invite (`src-tauri/src/invite.rs`): its endpoint ID plus a random room secret. The guest dials that ID directly.
-- Failures: see the header of `src-tauri/src/net.rs` (pings, reconnecting guests, kept seat, the `epoch` that stops stale tasks). Any change to joining, leaving or sync must keep `tests/scenarios.rs` and `src/sync.test.ts` passing.
-- Identity and trust: one permanent ed25519 key per install (`identity.key`, `src-tauri/src/partners.rs`). Remembered friends and family are in `partners.json`. A second ALPN, `hearth/presence/1`, reports online / hosting status, and only to trusted devices.
-- Videos: converted with ffmpeg to H.264/AAC MP4 with faststart. A video's ID is the BLAKE3 hash of the file. Files are split into 1 MiB chunks, each with its own hash.
-- Adding and deleting: a picked or dropped video first goes through the upload pop-up (`UploadModal.tsx`, `library_preview`); `library_import` takes the name typed there. `library_delete` (`Net::delete_video`) stops a download of it and removes this computer's copy only; a guest can download it again while the host has it. Video names never wrap: `.clip` in CSS, `shortTitle()` inside sentences.
-- Unused videos: each video folder has an `opened` file (unix seconds). Playing it (`stream.rs`) or serving its chunks to the room (`net.rs`) calls `Library::touch`. `remove_unused_videos` in `lib.rs` deletes videos not opened for `UNUSED_DAYS` (28) and emits `library-expired`; `HEARTH_UNUSED_SECS` / `HEARTH_UNUSED_FIRST_SECS` shorten it for testing.
-- Downloads use Hearth's own chunk protocol (`src-tauri/src/net.rs`), fetching the chunks at the playhead first. Playback goes through a local axum range server (`src-tauri/src/stream.rs`).
-- Sync: the host holds the playback state (`src/sync.ts`). Every video someone is watching is its own sub-room with its own state, members and invited people; several can be on at once. Membership comes from each person's status (`watching`), never from a one-off message. Voice stays room-wide.
-- Voice: the mic is captured in the WebView with echo cancellation, noise suppression and auto gain. It's encoded to Opus with WebCodecs and sent as QUIC datagrams (`src/voice.ts`). Voice heals itself: a mic that's on but sends nothing for 1.5 s is reopened, and a frame far behind the last one is a rejoiner's new stream, not a late frame. Hearth's window allows the mic itself (`allow_microphone` in `lib.rs`), so WebView2's prompt never shows. `tests/scenarios.rs` checks voice after reconnects and rejoins.
-- Avatars: DiceBear (`@dicebear/core` + `@dicebear/styles`), only Bears, Cats, Dogs, Jonna Kids and Sprouts (CC0), drawn locally in `src/avatar.ts`. Saved and sent as `"style:seed"`; `""` is the first letter. The Rust side only accepts that list (`clean_avatar` in `net.rs`), so add a style in both places.
-- Updates: automatic (`src-tauri/src/update.rs`, `Config::auto`). Opening Hearth never waits for a check: it checks `latest.json` on the newest GitHub release a minute after launch and every 30 minutes, downloads a newer signed version by itself (progress in `UpdateProgress.tsx`, a corner card, hidden in the player) and installs it, except while the person is in a room (`Net::in_room` → `Phase::Ready`, installs when they leave). Never add a step that asks the user. Debug builds skip the check unless `HEARTH_UPDATE_URL` (and `HEARTH_UPDATE_KEY`, `HEARTH_UPDATE_RETRY_SECS`, `HEARTH_UPDATE_FIRST_SECS`, `HEARTH_UPDATE_DRY_RUN`) point at a test server. Keep `tests/update.rs` passing.
-- Font: Inter, bundled through `@fontsource-variable/inter`. The app loads nothing from a CDN.
-- Web version: `npm run build:web` (`vite build --mode web`) builds the same UI for GitHub Pages into `dist-web/`, served from `/Hearth/` (https://itsabhinavs.github.io/Hearth/). In that mode `vite.config.ts` swaps every `@tauri-apps/*` import for `src/web/tauri-shim.ts` (profile in localStorage, empty library, anything else refused) and `WEB` from `src/platform.ts` is true: no window buttons or updater, and Host, Join and adding videos are shown but switched off. Desktop-only UI must check `WEB`. `.github/workflows/web.yml` publishes it on every push to `main` that touches the UI. Web-only CSS sits under `html.web` at the end of `styles.css` and must not change the desktop look.
+- One React 19 + TypeScript + Vite codebase, two builds. `src/main.tsx` picks the root from `WEB` (`src/platform.ts`, a build-time constant): `npm run build:web` (`vite build --mode web`) is Hearth web (`App.tsx`, to `dist-web/`, served from `/Hearth/` on GitHub Pages: https://itsabhinavs.github.io/Hearth/); the plain build is Hearth Server (`server/ServerApp.tsx`, in the Tauri 2 window). Each bundle must carry only its own screens: never import `@tauri-apps/*` from the web side or the client/ code from the server side. `.github/workflows/web.yml` publishes Hearth web on every push to `main` that touches the UI.
+- **Hearth Server** (`src/server/engine.ts`) runs in the WebView2 window: WebRTC is built in. Up to `MAX_PEOPLE` (6) browsers, each with one connection straight to the server. It keeps the shared library (`catalog`), relays video pieces (asking the owner, keeping recent ones in a ~384 MB memory cache), relays voice, and hosts the sync clock (`SyncController` as host with `hostWatches` false). A dropped person keeps their seat for 60 s; Leave frees it at once. The Rust side (`src-tauri/src/lib.rs`) only has the updater, `server_state` (keeps the PC awake while on; holds updates while anyone is connected), `take_resume` (restart the server after an update) and `open_web`. `tauri.conf.json`'s `additionalBrowserArgs` keep the server at full speed when minimised and show its local addresses (no mDNS); keep Tauri's default `--disable-features` list in it.
+- **Finding the server**: the token (`hearth-` + 32 base32 letters, `src/shared/token.ts`) gives a relay topic and an AES-GCM key. Offers and answers go through public MQTT relays over WebSockets (`src/shared/mqtt.ts`, `signal.ts`), always sealed with that key. Never send anything unsealed through a relay, and never anything but the first hello.
+- **Wire protocol**: `src/shared/protocol.ts` (bump `PROTOCOL` for incompatible changes). Three pre-negotiated data channels (`src/shared/rtc.ts`): ctl (JSON `ToServer` / `ToClient`), bulk (64 KiB pieces with a 12-byte header) and voice (unreliable). Everything from the other side goes through the `clean*` checks there.
+- **Hearth web's side**: `src/client/client.ts` (joining, reconnecting with the same id and secret from sessionStorage, fetching pieces with read-ahead, serving your own videos when the server asks), `local.ts` (your videos in IndexedDB with file handles where the browser has them; thumbnails and length read in the browser; unplayable files refused), `stream.ts` + `public/sw.js` (the service worker answers the player's range requests for `/Hearth/stream/<id>` from the client). `src/api.ts` is what the screens use.
+- **Sync**: `src/sync.ts`. Every video someone is watching is its own sub-room with its own state, members and invited people; several can be on at once. Membership comes from each person's status (`watching`), never from a one-off message. The host's state numbers start from its clock so a restarted server is never taken for old news. "Ready ahead" counts the player's buffer and the pieces the tab holds (`client.ahead`). Any change to joining, leaving or sync must keep `src/sync.test.ts` passing.
+- **Notices**: one at a time. Someone watching nothing gets a single "<names> are watching <video>. Watch together?" that updates as people come and go; a card someone is watching shows the eye (`card-eye`) with how many and who on hover.
+- **Voice**: mic captured with echo cancellation, noise suppression and auto gain, Opus via WebCodecs (`src/voice.ts`), sent on the voice channel; the server relays it to everyone else. Voice heals itself: a mic that's on but sends nothing for 1.5 s is reopened, and a frame far behind the last one is a rejoiner's new stream.
+- **Avatars**: DiceBear (`@dicebear/core/lite` + `@dicebear/styles`), only Bears, Cats, Dogs, Jonna Kids and Sprouts (CC0), drawn in `src/avatar.ts`. Saved and sent as `"style:seed"`; `""` is the first letter. The server only accepts that list (`cleanAvatar` in `protocol.ts`).
+- **Updates**: Hearth Server updates itself (`src-tauri/src/update.rs`, `Config::auto`, ed25519 via `ed25519-dalek`). Opening it never waits for a check: it checks `latest.json` on the newest GitHub release a minute after launch and every 30 minutes, downloads a newer signed version by itself (progress in `UpdateProgress.tsx`) and installs it once nobody is connected. Never add a step that asks the user. Debug builds skip the check unless `HEARTH_UPDATE_URL` (and `HEARTH_UPDATE_KEY`, `HEARTH_UPDATE_RETRY_SECS`, `HEARTH_UPDATE_FIRST_SECS`, `HEARTH_UPDATE_DRY_RUN`) point at a test server. Keep `tests/update.rs` passing.
+- **Font**: Inter, bundled through `@fontsource-variable/inter`. Nothing loads from a CDN.
+- The first peer-to-peer version (iroh, ffmpeg import, downloads to disk) is in git history up to v0.2.0.
 
 ## Icons: Phosphor only, Fill weight only
 
@@ -34,41 +32,38 @@ Desktop app for friends and family in different places to watch videos (movies, 
 
 ## Wording
 
-- Hearth is for **friends and family**. Never write "partner" (or couple / lover) in UI text, comments or docs: use the person's name, "guest" / "host" for room roles, or "friends and family" / "remembered people". Code names such as `partners.rs`, `PartnerStatus` and the `partner-presence` event stay as they are.
-- Hearth plays **any video**, not only movies. Say "video", "clip" or "library" in UI text, comments and docs ("My library", "Drop a video or clip here"). `MovieInfo`, `movieId` and the `/movie/` route are code names and stay.
+- Hearth is for **friends and family**. Never write "partner" (or couple / lover) in UI text, comments or docs: use the person's name, or "friends and family".
+- Hearth plays **any video**, not only movies. Say "video", "clip" or "library" in UI text, comments and docs ("My videos", "Drop a video or clip here"). `MovieInfo` and `movieId` are code names and stay.
 
 ## Look
 
 Netflix-like dark theme: background `#141414`, red `#e50914`, all colours as CSS variables in `src/styles.css`. Plain CSS, no UI framework.
 
-- **No native title bar.** The window has `decorations: false`. Minimize, maximize/restore and close are `src/components/WindowControls.tsx`, shaped like Windows' own caption buttons: flat 46 x 32 px buttons flush with the top-right corner, 10 px hairline glyphs, a light grey hover and a red (`#e81123`) hover for close. They show over every screen.
-- Any screen with a top bar must keep `--controls-w` free on the right and mark the bar and its empty containers `data-tauri-drag-region`, so the window can be dragged. A screen with no bar uses `<div className="drag-strip" data-tauri-drag-region />`.
+- **Hearth Server has no native title bar.** The window has `decorations: false`. Minimize, maximize/restore and close are `src/components/WindowControls.tsx`, shaped like Windows' own caption buttons: flat 46 x 32 px buttons flush with the top-right corner, 10 px hairline glyphs, a light grey hover and a red (`#e81123`) hover for close. Its bar keeps `--controls-w` free on the right and is marked `data-tauri-drag-region`, so the window can be dragged. Keep the server screen simple: start, status, token, link. Don't add features or extra information to it.
+- **Hearth web** must fit phones, tablets and computers (`html.web` rules at the end of `styles.css`; `--controls-w` is 0 there).
 - Spacing: `--gutter` is the one left/right margin, shared by the bar, hero, rows and player. `--bar-h` is the top bar height.
 
 ## Commands (Git Bash)
 
 ```
 export PATH="$HOME/.cargo/bin:$PATH"
-npm run tauri dev                      # run in development
-npx tsc --noEmit                       # type-check the UI
-npm test                               # sync under bad networks (FUZZ_SEEDS=300 for more)
-cd src-tauri && cargo test --test import   # needs ffmpeg; HEARTH_TEST_VIDEOS=<file>
-cd src-tauri && cargo test --test session  # real P2P run over the internet
-cd src-tauri && cargo test --test scenarios -- --test-threads 6   # joins, refusals, reconnects (~75 s)
-cd src-tauri && cargo test --test resume_download                 # needs HEARTH_TEST_VIDEOS
+npm run tauri dev                      # Hearth Server in its window
+npx vite --mode web                    # Hearth web at http://localhost:1420/Hearth/
+npx tsc --noEmit                       # type-check
+npm test                               # sync under bad networks + shared protocol (FUZZ_SEEDS=300 for more)
+npm run build:web && npm run preview:web   # Hearth web as GitHub Pages serves it, :4173/Hearth/
 npm run tauri build                    # installer in src-tauri/target/release/bundle/nsis/
-cd src-tauri && cargo test --test update                          # the automatic updater (~10 s)
+cd src-tauri && cargo test --test update   # the automatic updater (~10 s)
 node scripts/release.mjs sign "notes"  # sign a release: release/latest.json + installer to upload
 ```
 
-- `HEARTH_DATA_DIR`: data folder (default `%APPDATA%/Hearth`). Use two different folders to run two copies on one PC.
-- `HEARTH_THROTTLE_KBPS`: slows the host's upload, to test the loading screen.
+- Testing several people on one PC: the server screen also runs in a browser tab (`npm run build`, then `npx vite preview --port 4174`). Open Hearth web on different addresses (`localhost`, `127.0.0.1`, `<name>.localhost`) so each tab has its own storage, i.e. its own person.
+- `HEARTH_DATA_DIR`: Hearth Server's data folder (default `%APPDATA%/Hearth`; updates and the resume marker).
 
 ## Rules
 
 - Keep files LF (`.gitattributes` sets this). `core.autocrlf` is on for this machine.
 - Releases: the version lives in `tauri.conf.json`, `Cargo.toml` and `package.json`; bump all three. Sign with `scripts/release.mjs` (key in `~/.hearth/update-signing-key.pem`, never in the repo) and upload `release/latest.json` plus the installer to a GitHub release tagged `v<version>`. Publishing a release updates every copy by itself within about 30 minutes, so only do it when the owner asks. The README's download links name the installer file (`Hearth_<version>_x64-setup.exe`), so update them with every release.
-- ffmpeg isn't bundled. The app finds it next to the exe, on PATH, or in a winget install, and offers a one-click winget install. Only the host needs it.
 - Git: use git-flow branches. `main` is for stable versions, `develop` is the working branch, and each piece of work goes on a `feature/*` branch that's fast-forward merged into develop. Write commit messages in the owner's plain style, with no AI co-author lines. Push finished, logical commits at a reasonable pace (no fixed daily cap).
 
 ## graphify
@@ -83,7 +78,7 @@ Rules:
   - Read raw files only for the lines these commands point to.
 - ripgrep isn't installed on this machine, so `graphify callers` can miss call sites. Confirm one with a targeted grep before deleting or renaming anything.
 - **The UI and the Rust core aren't linked in the graph.**
-  - UI → Rust: the UI calls Rust only through `src/api.ts`, as `invoke("snake_case")`. To go from a UI call such as `api.voiceSend` to the Rust side, run `graphify def voice_send`; every `#[tauri::command]` is in `src-tauri/src/lib.rs`.
+  - UI → Rust: only Hearth Server calls Rust, through `src/server/native.ts`, as `invoke("snake_case")`. To go from a call such as `native.serverState` to the Rust side, run `graphify def server_state`; every `#[tauri::command]` is in `src-tauri/src/lib.rs`.
   - Rust → UI: events go from `emit("event-name")` in Rust to `on("event-name")` in the UI. Grep for the event-name string.
 - Read `graphify-out/GRAPH_REPORT.md` only for a broad architecture review, or when query/path/explain don't give enough context.
 - After changing code, run `graphify update .` (about 5 s, no API cost). If `graphify-out/` is missing, e.g. in a fresh clone, build it:
