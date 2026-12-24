@@ -1,26 +1,26 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { api, errText } from "../api";
-import { FilmStrip, UploadSimple } from "../icons";
+import { errText } from "../api";
+import { inspect, Inspected } from "../client/local";
+import { FilmStrip, Plus } from "../icons";
 import { fmtDuration, fmtSize } from "./MovieCard";
 
-type Preview = { title: string; size: number; duration: number; poster: string };
-
-/** "This is the video, this is its name": nothing is added to the library until Upload. */
-export default function UploadModal({ path, onUpload, onCancel }: { path: string; onUpload: (title: string) => void; onCancel: () => void }) {
-  const [preview, setPreview] = useState<Preview | null>(null);
+/**
+ * "This is the video, this is its name": nothing is added until Add. The file is only
+ * read here (length, a thumbnail) and stays on this computer.
+ */
+export default function UploadModal({ file, onAdd, onCancel }: { file: File; onAdd: (title: string, info: Inspected) => void; onCancel: () => void }) {
+  const [info, setInfo] = useState<Inspected | null>(null);
   const [title, setTitle] = useState("");
   const [error, setError] = useState("");
   const input = useRef<HTMLInputElement>(null);
-  const file = path.split(/[\\/]/).pop() ?? path;
 
   useEffect(() => {
     let alive = true;
-    api
-      .previewMovie(path)
+    inspect(file)
       .then((p) => {
         if (!alive) return;
-        setPreview(p);
+        setInfo(p);
         setTitle(p.title);
         setTimeout(() => input.current?.select(), 0);
       })
@@ -28,7 +28,7 @@ export default function UploadModal({ path, onUpload, onCancel }: { path: string
     return () => {
       alive = false;
     };
-  }, [path]);
+  }, [file]);
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => e.key === "Escape" && onCancel();
@@ -40,7 +40,7 @@ export default function UploadModal({ path, onUpload, onCancel }: { path: string
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (preview && name) onUpload(name);
+    if (info && name) onAdd(name, info);
   }
 
   // Drawn on the page itself: inside the library panel its blur would box the pop-up in.
@@ -49,44 +49,45 @@ export default function UploadModal({ path, onUpload, onCancel }: { path: string
       <form className="modal upload-modal" onSubmit={submit}>
         <h2>Add this video?</h2>
         <div className="upload-poster">
-          {preview?.poster ? (
-            <img src={preview.poster} alt="" draggable={false} />
+          {info?.thumb ? (
+            <img src={info.thumb} alt="" draggable={false} />
           ) : (
-            <div className="upload-poster-empty">{error ? <FilmStrip /> : <div className="spinner" />}</div>
+            <div className="upload-poster-empty">{error || info ? <FilmStrip /> : <div className="spinner" />}</div>
           )}
         </div>
-        <div className="upload-file" title={path}>
-          <span className="clip">{file}</span>
-          {preview && (
-            <span className="muted upload-meta">
-              {fmtSize(preview.size)}
-              {preview.duration ? ` · ${fmtDuration(preview.duration)}` : ""}
-            </span>
-          )}
+        <div className="upload-file" title={file.name}>
+          <span className="clip">{file.name}</span>
+          <span className="muted upload-meta">
+            {fmtSize(file.size)}
+            {info?.duration ? ` · ${fmtDuration(info.duration)}` : ""}
+          </span>
         </div>
         {error ? (
           <p className="error">{error}</p>
         ) : (
-          <label className="upload-name">
-            <span>Display Name</span>
-            <input
-              ref={input}
-              className="input"
-              value={title}
-              maxLength={120}
-              disabled={!preview}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="What should everyone see?"
-            />
-          </label>
+          <>
+            <label className="upload-name">
+              <span>Display Name</span>
+              <input
+                ref={input}
+                className="input"
+                value={title}
+                maxLength={120}
+                disabled={!info}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="What should everyone see?"
+              />
+            </label>
+            <p className="muted upload-note">It stays on your computer. Others stream it from you while you have Hearth open.</p>
+          </>
         )}
         <div className="modal-actions">
           <button type="button" className="btn ghost" onClick={onCancel}>
             {error ? "Close" : "Cancel"}
           </button>
           {!error && (
-            <button type="submit" className="btn red" disabled={!preview || !name}>
-              <UploadSimple /> Upload
+            <button type="submit" className="btn red" disabled={!info || !name}>
+              <Plus /> Add
             </button>
           )}
         </div>

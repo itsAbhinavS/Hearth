@@ -1,119 +1,83 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { api, errText, isCancelled, Member, Members, MovieInfo, on, PartnerStatus } from "./api";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { api, client, errText, isCancelled, local, Member, MovieInfo } from "./api";
 import Welcome from "./screens/Welcome";
 import Home from "./screens/Home";
-import Room, { Session } from "./screens/Room";
-import { DeleteModal, HostingModal, JoinModal, JoinRequestModal, PartnerJoinModal, Toast } from "./components/Modals";
-import { canJoin, PartnerView } from "./components/Partners";
-import { shortTitle } from "./components/MovieCard";
-import WindowControls from "./components/WindowControls";
+import Room from "./screens/Room";
 import Player from "./screens/Player";
-import { Model, RoomState, SyncController } from "./sync";
-import { VoiceController } from "./voice";
-import { Play, SignIn } from "./icons";
-import UpdateProgress, { useUpdate } from "./components/UpdateProgress";
+import { DeleteModal, JoinModal, Toast } from "./components/Modals";
+import { listNames, shortTitle } from "./components/MovieCard";
 import ProfilePanel from "./components/ProfilePanel";
-import { WEB } from "./platform";
-
-/** How often the Home screen checks on remembered people. */
-const PARTNER_CHECK_MS = 15000;
+import { HIGH_WATER, RoomState, SyncController } from "./sync";
+import { VoiceController } from "./voice";
+import { Play } from "./icons";
+import type { ClientState } from "./client/client";
+import type { LocalVideo } from "./client/local";
+import { pickFiles } from "./client/local";
+import { startStreaming, streamUrl } from "./client/stream";
+import type { CatalogEntry, Person } from "./shared/protocol";
 
 type Screen = "loading" | "welcome" | "home" | "room";
-type Modal = null | "hosting" | "join";
+
+/** The server this tab is connected to, so a reload rejoins by itself. */
+const SESSION_TOKEN = "hearth-web-session";
+
+const asMember = (p: Person): Member => ({ ...p, host: false });
+
+function localInfo(v: LocalVideo): MovieInfo {
+  return { id: v.id, title: v.title, size: v.size, duration: v.duration, status: local.status(v.id), hasThumb: !!v.thumb, thumb: v.thumb, mine: true };
+}
 
 export default function App() {
   const [screen, setScreen] = useState<Screen>("loading");
-  const [modal, setModal] = useState<Modal>(null);
   const [name, setName] = useState("");
   const [avatar, setAvatar] = useState("");
   const [profileOpen, setProfileOpen] = useState(false);
-  const [base, setBase] = useState("");
-  const [library, setLibrary] = useState<MovieInfo[]>([]);
-  const [remote, setRemote] = useState<MovieInfo[]>([]);
-  const [session, setSession] = useState<Session | null>(null);
-  /** Join requests waiting for an answer, oldest first. Shown one at a time. */
-  const [joinRequests, setJoinRequests] = useState<{ id: number; name: string }[]>([]);
+  /** Bumped whenever your own videos change. */
+  const [localTick, setLocalTick] = useState(0);
+  const [conn, setConn] = useState<ClientState>("idle");
+  const [members, setMembers] = useState<Member[]>([]);
+  const [catalog, setCatalog] = useState<CatalogEntry[]>([]);
+  /** Joining: a token typed in (""), or one to rejoin with after a reload. */
+  const [joining, setJoining] = useState<{ auto?: string } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [ctrl, setCtrl] = useState<SyncController | null>(null);
   const [voice, setVoice] = useState<VoiceController | null>(null);
-  /** Every video that's on in the room, and who's in each. */
+  /** Every video that's on, and who's in each. */
   const [roomState, setRoomState] = useState<RoomState | null>(null);
   const [playing, setPlaying] = useState<MovieInfo | null>(null);
   /** "Watch together?" prompts closed on this side, by video. */
   const [dismissed, setDismissed] = useState<string[]>([]);
-  const [partners, setPartners] = useState<PartnerView[]>([]);
-  const [partnerJoin, setPartnerJoin] = useState<PartnerView | null>(null);
-  const [roomOpened, setRoomOpened] = useState<PartnerView | null>(null);
-  /** The video the "Delete …?" pop-up asks about. */
+  /** The video the "Remove …?" pop-up asks about. */
   const [deleting, setDeleting] = useState<MovieInfo | null>(null);
-  // Updates are automatic and never hold up opening Hearth: see UpdateProgress.
-  const update = useUpdate();
-  const wasJoinable = useRef<Record<string, boolean>>({});
-  const sessionRef = useRef<Session | null>(null);
-  sessionRef.current = session;
-  const ctrlRef = useRef<SyncController | null>(null);
-  ctrlRef.current = ctrl;
+  /** False when this browser can't stream other people's videos (no service worker). */
+  const streaming = useRef<Promise<boolean> | null>(null);
   const voiceRef = useRef<VoiceController | null>(null);
   voiceRef.current = voice;
+  const ctrlRef = useRef<SyncController | null>(null);
+  ctrlRef.current = ctrl;
   /** The last member list, kept outside React so quick changes are compared in order. */
   const membersRef = useRef<Member[]>([]);
 
-  const refreshLibrary = useCallback(() => api.library().then(setLibrary), []);
-
-  const loadPartners = useCallback(
-    () =>
-      api.partnersList().then((list) =>
-        setPartners((old) =>
-          list.map(
-            (p) =>
-              old.find((o) => o.id === p.id) ?? { id: p.id, name: p.name, avatar: "", online: false, hosting: false, busy: false, checked: false },
-          ),
-        ),
-      ),
-    [],
-  );
-
-  // A status update for one remembered person (from our own check or from theirs).
-  const partnerSeen = useCallback((st: PartnerStatus) => {
-    const view = { ...st, checked: true };
-    setPartners((list) => list.map((p) => (p.id === st.id ? view : p)));
-    const joinable = canJoin(view);
-    // "Abhinav opened their room": only when it changes, and only when we're free to join.
-    if (joinable && !wasJoinable.current[st.id] && !sessionRef.current) setRoomOpened(view);
-    if (!joinable) setRoomOpened((r) => (r?.id === st.id ? null : r));
-    wasJoinable.current[st.id] = joinable;
-  }, []);
-  const refreshRemote = useCallback(() => {
-    if (sessionRef.current?.role === "guest") api.remoteLibrary().then(setRemote);
-  }, []);
-
   useEffect(() => {
-    api.streamBase().then(setBase);
-    refreshLibrary();
-    loadPartners();
-    api.getProfile().then(({ name: n, avatar: a }) => {
-      setAvatar(a ?? "");
-      if (n) {
-        setName(n);
-        setScreen("home");
-      } else {
-        setScreen("welcome");
-      }
-    });
-
-    let lastRefresh = 0;
+    streaming.current = startStreaming(client);
+    void local.load();
     const subs = [
-      on<{ id: number; name: string }>("join-request", (p) =>
-        setJoinRequests((q) => (q.some((r) => r.id === p.id) ? q : [...q, p])),
-      ),
-      on<{ id: number }>("join-request-closed", (p) => setJoinRequests((q) => q.filter((r) => r.id !== p.id))),
-      // Who's in the room. Compared with the last list to tell everyone what changed.
-      on<Members>("members", (p) => {
-        if (!sessionRef.current || p.members.length === 0) return;
+      local.subscribe(() => {
+        setLocalTick((t) => t + 1);
+        client.videosChanged();
+      }),
+      client.on("state", (s) => {
+        setConn(s);
+        ctrlRef.current?.setLinkDown(s === "reconnecting", "the server");
+      }),
+      client.on("catalog", (c) => setCatalog([...c])),
+      // Who's here. Compared with the last list to say what changed (one notice at a time).
+      client.on("members", (list) => {
+        const next = list.map(asMember);
         const before = membersRef.current;
         if (before.length) {
-          for (const m of p.members) {
-            if (m.id === p.you) continue;
+          for (const m of next) {
+            if (m.id === client.you) continue;
             const old = before.find((o) => o.id === m.id);
             if (!old) setNotice(`${m.name} joined.`);
             else if (old.online && m.reconnecting) setNotice(`${m.name}'s connection dropped. Waiting for them to come back…`);
@@ -122,51 +86,36 @@ export default function App() {
             if (!old || (!old.online && m.online)) voiceRef.current?.rejoined(m.id);
           }
           for (const o of before) {
-            if (o.id !== p.you && !p.members.some((m) => m.id === o.id)) {
-              setNotice(`${o.name} left the room.`);
+            if (o.id !== client.you && !next.some((m) => m.id === o.id)) {
+              setNotice(`${o.name} left.`);
               voiceRef.current?.forget(o.id);
             }
           }
         }
-        membersRef.current = p.members;
-        setSession((s) => (s ? { ...s, members: p.members, you: p.you, max: p.max } : s));
+        membersRef.current = next;
+        setMembers(next);
       }),
-      // Guest: the connection to the host dropped / came back.
-      on<{ state: "reconnecting" | "connected" }>("connection", (p) => {
-        const down = p.state === "reconnecting";
-        const s = sessionRef.current;
-        ctrlRef.current?.setLinkDown(down, s?.hostName ?? "the host");
-        setSession((s) => (s ? { ...s, reconnecting: down } : s));
-        setNotice(down ? `Connection to ${s?.hostName ?? "the host"} dropped. Reconnecting…` : "Reconnected.");
-        if (!down) refreshRemote();
-      }),
-      on<{ reason: string }>("session-ended", (p) => {
+      client.on("ended", ({ reason }) => {
         endSync();
-        setSession(null);
-        setScreen("home");
-        setNotice(p.reason);
-        refreshLibrary();
-      }),
-      on<{ titles: string[]; days: number }>("library-expired", (p) => {
-        // Videos nobody opened for 28 days, removed by Hearth itself.
-        const n = p.titles.length;
-        const what = n === 1 ? shortTitle(p.titles[0]) : `${n} videos`;
-        setNotice(`Removed ${what} from this computer: not opened for ${p.days} days.`);
-        refreshLibrary();
-        refreshRemote();
-      }),
-      on("remote-library-changed", () => refreshRemote()),
-      on("partners-changed", () => loadPartners()),
-      on<PartnerStatus>("partner-presence", (st) => partnerSeen(st)),
-      on<{ finished: boolean }>("download-progress", (p) => {
-        const now = Date.now();
-        if (p.finished || now - lastRefresh > 1000) {
-          lastRefresh = now;
-          refreshRemote();
-          refreshLibrary();
-        }
+        sessionStorage.removeItem(SESSION_TOKEN);
+        setScreen((s) => (s === "room" ? "home" : s));
+        setNotice(reason);
       }),
     ];
+
+    api.getProfile().then(({ name: n, avatar: a }) => {
+      setAvatar(a ?? "");
+      if (n) {
+        setName(n);
+        setScreen("home");
+        // Reloaded while connected: straight back in, keeping this tab's seat.
+        const again = sessionStorage.getItem(SESSION_TOKEN);
+        if (again) setJoining({ auto: again });
+      } else {
+        setScreen("welcome");
+      }
+    });
+
     // Last line of defence: an error nobody caught shows up as a message instead of
     // silently breaking a button.
     const onRejection = (e: PromiseRejectionEvent) => {
@@ -176,20 +125,11 @@ export default function App() {
     };
     window.addEventListener("unhandledrejection", onRejection);
     return () => {
-      subs.forEach((s) => s.then((f) => f()));
+      subs.forEach((f) => f());
       window.removeEventListener("unhandledrejection", onRejection);
     };
-  }, [refreshLibrary, refreshRemote, loadPartners, partnerSeen]);
-
-  // Check on remembered people while we're on Home. Each check also tells them our
-  // status. Results come back as partner-presence events.
-  const onHome = screen === "home" && !session;
-  useEffect(() => {
-    if (!onHome || partners.length === 0) return;
-    api.partnersStatus();
-    const t = setInterval(() => api.partnersStatus(), PARTNER_CHECK_MS);
-    return () => clearInterval(t);
-  }, [onHome, partners.length]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     if (!notice) return;
@@ -197,18 +137,17 @@ export default function App() {
     return () => clearTimeout(t);
   }, [notice]);
 
-  function startSync(role: "host" | "guest") {
+  function startSync() {
     const c = new SyncController(
-      role,
+      "guest",
       name,
-      () => {
-        const s = sessionRef.current;
-        if (!s || s.role !== "host") return [];
-        return s.members.filter((m) => !m.host).map((m) => ({ id: m.id, name: m.name, online: m.online, away: m.reconnecting }));
+      () => [],
+      {
+        send: async (m) => client.sendSync(m),
+        listen: async (cb) => client.on("sync", cb as never),
       },
-      undefined,
-      undefined,
-      () => sessionRef.current?.you ?? "",
+      Date.now,
+      () => client.you,
     );
     c.start();
     // Each video is its own little room: nobody else's start, switch or leave moves this
@@ -254,20 +193,9 @@ export default function App() {
     setRoomState(null);
     setPlaying(null);
     setDismissed([]);
-    setJoinRequests([]);
+    setMembers([]);
+    setCatalog([]);
     membersRef.current = [];
-  }
-
-  /** Fetch who's in the room (the first list can arrive before the room is on screen). */
-  function loadMembers() {
-    api
-      .roomMembers()
-      .then((p) => {
-        if (!sessionRef.current || p.members.length === 0) return;
-        if (membersRef.current.length === 0) membersRef.current = p.members;
-        setSession((s) => (s && s.members.length === 0 ? { ...s, members: p.members, you: p.you, max: p.max } : s));
-      })
-      .catch(() => {});
   }
 
   async function saveName(n: string, a: string) {
@@ -283,97 +211,130 @@ export default function App() {
     setAvatar(a);
   }
 
-  function hosted(invite: string) {
-    setModal(null);
-    const s: Session = { role: "host", invite, hostName: name, members: [], you: "", max: 5 };
-    sessionRef.current = s;
-    setSession(s);
-    startSync("host");
+  function joined(token: string) {
+    setJoining(null);
+    sessionStorage.setItem(SESSION_TOKEN, token);
+    membersRef.current = client.members.map(asMember);
+    setMembers(membersRef.current);
+    setCatalog([...client.catalog]);
+    startSync();
     setScreen("room");
-    loadMembers();
   }
 
-  function joined(hostName: string) {
-    setModal(null);
-    setPartnerJoin(null);
-    setRoomOpened(null);
-    const s: Session = { role: "guest", hostName, members: [], you: "", max: 5 };
-    sessionRef.current = s;
-    setSession(s);
-    startSync("guest");
-    setScreen("room");
-    api.remoteLibrary().then(setRemote);
-    loadMembers();
-  }
-
-  async function leave() {
+  function leave() {
     endSync();
-    await api.leave();
-    setSession(null);
+    client.leave();
+    sessionStorage.removeItem(SESSION_TOKEN);
     setScreen("home");
-    refreshLibrary();
   }
 
-  const roomMovies = session?.role === "host" ? library.filter((m) => m.status === "ready") : remote;
+  // ------------------------------------------------------------- the videos
+
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const mine = useMemo(() => local.list.map(localInfo), [localTick]);
+
+  /** Everyone's videos, then yours that aren't playable yet ("Allow", find the file). */
+  const roomMovies = useMemo(() => {
+    const out: MovieInfo[] = catalog.map((c) => {
+      const own = c.owner === client.you;
+      return {
+        id: c.id,
+        title: c.title,
+        size: c.size,
+        duration: c.duration,
+        status: c.online ? "ready" : "missing",
+        hasThumb: true,
+        thumb: client.thumbs.get(c.id) ?? (own ? local.list.find((v) => v.id === c.id)?.thumb : undefined),
+        owner: c.owner,
+        ownerName: c.ownerName,
+        mine: own,
+      };
+    });
+    for (const m of mine) if (!out.some((o) => o.id === m.id)) out.push(m);
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [catalog, mine]);
+
+  /** Opens a video of yours again: Chrome/Edge's "Allow", or picking the file once more. */
+  const fix = useCallback(async (m: MovieInfo) => {
+    if (m.status === "locked") {
+      if (!(await local.unlock(m.id))) setNotice(`Couldn't open ${shortTitle(m.title)}. Pick the file again.`);
+      return;
+    }
+    const [picked] = await pickFiles(false);
+    if (!picked) return;
+    if (!(await local.relink(m.id, picked.file, picked.handle))) {
+      setNotice(`That's a different file. Pick ${shortTitle(m.title)} again.`);
+    }
+  }, []);
 
   /** Start a video, or walk into it if someone is already watching it. */
-  function pick(m: MovieInfo) {
+  async function pick(m: MovieInfo) {
     if (!ctrl) return;
+    if (m.mine && m.status !== "ready") return fix(m);
+    if (m.status !== "ready") {
+      setNotice(`${m.ownerName || "Its owner"} is away. ${shortTitle(m.title)} is back when they are.`);
+      return;
+    }
+    if (!m.mine && !(await streaming.current)) {
+      setNotice("This browser can't stream videos from others (a private window can block it). Try a normal Chrome, Edge or Firefox window.");
+      return;
+    }
     ctrl.open(m);
     setPlaying(m);
-    if (session?.role === "guest" && m.status !== "ready") api.download(m.id).catch((e) => setNotice(errText(e)));
   }
 
   /** Out of this video; anyone else in it carries on. */
   function closePlayer() {
     ctrl?.leave();
     setPlaying(null);
-    refreshLibrary();
-    refreshRemote();
   }
 
-  const movieOf = (v: Model) =>
-    roomMovies.find((m) => m.id === v.movieId) ??
-    ({ id: v.movieId!, title: v.title, duration: v.duration, size: 0, status: "missing", progress: 0, hasThumb: false } as MovieInfo);
-  // "Meera started Ember. Watch together?" for someone who's watching nothing.
+  // A video whose owner has gone: the player can't go on. A few seconds' grace first:
+  // after a reconnect the list can arrive before the owner is back.
+  const gone = !!playing && !playing.mine && screen === "room" && !catalog.some((c) => c.id === playing.id);
+  useEffect(() => {
+    if (!gone || !playing) return;
+    const t = setTimeout(() => {
+      ctrl?.leave();
+      setPlaying(null);
+      setNotice(`${shortTitle(playing.title)} stopped: ${playing.ownerName || "its owner"} took it off or left.`);
+    }, 8000);
+    return () => clearTimeout(t);
+  }, [gone, playing, ctrl]);
+
+  // Your own video plays straight from the file.
+  const ownFile = playing?.mine ? local.file(playing.id) : undefined;
+  const ownUrl = useMemo(() => (ownFile ? URL.createObjectURL(ownFile) : ""), [ownFile]);
+  useEffect(() => () => void (ownUrl && URL.revokeObjectURL(ownUrl)), [ownUrl]);
+
+  /** Who is watching what, for the cards and the prompt. */
+  const watchers: Record<string, Member[]> = {};
+  for (const v of roomState?.videos ?? []) watchers[v.movieId!] = members.filter((m) => v.members.includes(m.id));
+
+  // One prompt, for someone watching nothing: who's watching what, and "Watch together?"
   const myId = ctrl?.myId ?? "";
   const asked = !playing ? roomState?.videos.find((v) => v.invited.includes(myId) && !dismissed.includes(v.movieId!)) : undefined;
-  const invite = asked ? movieOf(asked) : null;
-  /** Who is watching what, for the library cards: sync ids are "" for the host. */
-  const watchers: Record<string, Member[]> = {};
-  for (const v of roomState?.videos ?? []) {
-    watchers[v.movieId!] = (session?.members ?? []).filter((m) => v.members.includes(m.host ? "" : m.id));
-  }
+  const invite = asked ? roomMovies.find((m) => m.id === asked.movieId) : undefined;
+  const inviteNames = asked ? watchers[asked.movieId!]?.map((m) => m.name) ?? [] : [];
 
-  if (screen === "loading")
-    return (
-      <>
-        <div className="splash" data-tauri-drag-region />
-        {!WEB && <WindowControls />}
-      </>
-    );
-  if (screen === "welcome")
-    return (
-      <>
-        <Welcome onDone={saveName} />
-        {!WEB && <WindowControls />}
-      </>
-    );
+  if (screen === "loading") return <div className="splash" />;
+  if (screen === "welcome") return <Welcome onDone={saveName} />;
 
   return (
     <>
-      {!WEB && screen === "room" && session ? (
+      {screen === "room" ? (
         <Room
           me={name}
-          session={session}
+          members={members}
+          you={client.you}
+          max={client.max}
+          reconnecting={conn === "reconnecting"}
           voice={voice}
-          base={base}
           movies={roomMovies}
           watchers={watchers}
-          partnerNames={partners.map((p) => p.name)}
           onPick={pick}
           onDelete={setDeleting}
-          onImported={refreshLibrary}
           onLeave={leave}
           onProfile={() => setProfileOpen(true)}
         />
@@ -382,64 +343,43 @@ export default function App() {
           name={name}
           avatar={avatar}
           onProfile={() => setProfileOpen(true)}
-          base={base}
-          library={library}
-          partners={partners}
-          onJoinPartner={(p) => {
-            setRoomOpened(null);
-            setPartnerJoin(p);
-          }}
-          onForgetPartner={(id) => {
-            api.partnerForget(id).then(loadPartners);
-            setPartners((list) => list.filter((p) => p.id !== id));
-            setRoomOpened((r) => (r?.id === id ? null : r));
-            delete wasJoinable.current[id];
-          }}
-          onHost={() => setModal("hosting")}
-          onJoin={() => setModal("join")}
-          onImported={refreshLibrary}
+          library={mine}
+          onJoin={() => setJoining({})}
+          onFix={fix}
           onDelete={setDeleting}
         />
       )}
 
-      {!WEB && modal === "hosting" && (
-        <HostingModal
-          onReady={hosted}
+      {joining && (
+        <JoinModal
+          auto={joining.auto}
+          onJoined={joined}
           onCancel={() => {
-            api.leave();
-            setModal(null);
+            setJoining(null);
+            sessionStorage.removeItem(SESSION_TOKEN);
           }}
         />
       )}
-      {!WEB && modal === "join" && <JoinModal onJoined={joined} onCancel={() => setModal(null)} />}
-      {partnerJoin && <PartnerJoinModal partner={partnerJoin} onJoined={joined} onCancel={() => setPartnerJoin(null)} />}
-      {joinRequests[0] && (
-        <JoinRequestModal
-          key={joinRequests[0].id}
-          name={joinRequests[0].name}
-          waiting={joinRequests.length - 1}
-          onAnswer={(accept, remember) => {
-            const id = joinRequests[0].id;
-            api.hostAnswer(id, accept, remember).catch(() => {});
-            setJoinRequests((q) => q.filter((r) => r.id !== id));
-          }}
-        />
-      )}
-      {playing && ctrl && session && (
+      {playing && ctrl && screen === "room" && (
         <Player
           movie={playing}
-          base={base}
+          src={playing.mine ? ownUrl : streamUrl(playing.id)}
           ctrl={ctrl}
           voice={voice}
           roomState={roomState}
-          hostName={session.hostName}
-          members={session.members}
-          you={session.you}
+          from={playing.mine ? "your computer" : `${playing.ownerName}'s computer`}
+          source={{
+            ahead: (pos) => client.ahead(playing.id, pos),
+            // Twice what "everyone starts together" waits for, so a short dip never pauses anyone.
+            prefetch: (pos) => client.prefetch(playing.id, pos, HIGH_WATER * 2),
+          }}
+          members={members}
+          you={client.you}
           onClose={closePlayer}
           onProfile={() => setProfileOpen(true)}
         />
       )}
-      {invite && (
+      {invite && asked && (
         <Toast
           actions={
             <>
@@ -458,54 +398,22 @@ export default function App() {
             </>
           }
         >
-          <b>{asked?.openedBy || "Someone"}</b> started <b title={invite.title}>{shortTitle(invite.title)}</b>. Watch together?
-        </Toast>
-      )}
-      {roomOpened && onHome && !modal && !partnerJoin && !invite && (
-        <Toast
-          actions={
-            <>
-              <button
-                className="btn red small"
-                onClick={() => {
-                  setPartnerJoin(roomOpened);
-                  setRoomOpened(null);
-                }}
-              >
-                <SignIn /> Join
-              </button>
-              <button className="btn ghost small" onClick={() => setRoomOpened(null)}>
-                Not now
-              </button>
-            </>
-          }
-        >
-          <b>{roomOpened.name}</b> opened their room. Join now?
+          <b>{listNames(inviteNames) || asked.openedBy || "Someone"}</b> {inviteNames.length > 1 ? "are" : "is"} watching{" "}
+          <b title={invite.title}>{shortTitle(invite.title)}</b>. Watch together?
         </Toast>
       )}
       {notice && !invite && <Toast>{notice}</Toast>}
       {deleting && (
         <DeleteModal
           movie={deleting}
-          note={
-            session?.role === "guest"
-              ? `This removes your copy from this computer. While ${session.hostName} still has it, you can download it again.`
-              : session
-                ? "This removes it from this computer. Anyone in the room who hasn't downloaded it can't watch it from you any more."
-                : "This removes it from this computer. Anyone who has their own copy keeps it."
-          }
           onCancel={() => setDeleting(null)}
           onDone={() => {
+            if (playing?.id === deleting.id) closePlayer();
             setDeleting(null);
-            refreshLibrary();
-            refreshRemote();
           }}
         />
       )}
       {profileOpen && <ProfilePanel name={name} avatar={avatar} onSave={saveProfile} onClose={() => setProfileOpen(false)} />}
-      {/* Out of the way while a video plays; the download carries on regardless. */}
-      {!WEB && !playing && <UpdateProgress status={update} />}
-      {!WEB && <WindowControls />}
     </>
   );
 }

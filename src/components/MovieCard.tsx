@@ -1,10 +1,9 @@
 import type { Member, MovieInfo } from "../api";
-import { Play, Trash } from "../icons";
-import { AvatarBox } from "./AvatarPicker";
+import { Eye, Play, Trash } from "../icons";
 
 export function fmtSize(bytes: number) {
   if (bytes >= 1e9) return (bytes / 1e9).toFixed(1) + " GB";
-  return Math.round(bytes / 1e6) + " MB";
+  return Math.max(1, Math.round(bytes / 1e6)) + " MB";
 }
 
 /** A video's name inside a sentence: long ones are cut short with "…". */
@@ -21,52 +20,52 @@ export function fmtDuration(sec: number) {
   return h ? `${h}h ${m}m` : `${m}m`;
 }
 
-export function StatusTag({ movie }: { movie: MovieInfo }) {
-  if (movie.status === "ready") return <span className="tag ready">Ready</span>;
-  if (movie.status === "partial")
-    return <span className="tag partial">Partial {Math.floor(movie.progress * 100)}%</span>;
-  return <span className="tag missing">Not downloaded</span>;
+/** "Meera", "Meera and Riya", "Meera, Riya and Kabir" */
+export function listNames(names: string[]) {
+  return names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+/** Only shown when something needs doing; a playable video has no tag. */
+function StatusTag({ movie }: { movie: MovieInfo }) {
+  if (movie.status === "locked") return <span className="tag partial">Click to allow</span>;
+  if (movie.status === "missing") {
+    if (movie.mine) return <span className="tag missing">Find the file</span>;
+    return <span className="tag missing">{movie.ownerName ? `${movie.ownerName} is away` : "Not here"}</span>;
+  }
+  return null;
 }
 
 type Props = {
   movie: MovieInfo;
-  base: string;
-  /** People watching it right now (in a room); clicking the card walks in. */
+  /** People watching it right now. */
   watchers?: Member[];
+  /** Plays it (or fixes it: "Allow", "Find the file"). */
   onClick?: () => void;
-  /** Delete this computer's copy. Shown as a bin on hover; a string means it can't be deleted now, and why. */
+  /** Takes it off the list (yours only). A string means it can't be removed now, and why. */
   onDelete?: (() => void) | string;
+  /** Says whose it is ("Meera's"), in the shared library. */
+  showOwner?: boolean;
 };
 
-export default function MovieCard({ movie, base, watchers, onClick, onDelete }: Props) {
-  // Only a card that does something (in a room) shows the play button and a pointer.
-  // No hover tooltip: the name is on the card, cut short with "…" when it's long.
+export default function MovieCard({ movie, watchers, onClick, onDelete, showOwner }: Props) {
+  const playable = movie.status === "ready" && !!onClick;
+  const n = watchers?.length ?? 0;
   return (
-    <div className={`card ${onClick ? "playable" : ""}`} onClick={onClick}>
+    <div className={`card ${onClick ? "playable" : ""} ${movie.status !== "ready" ? "unavailable" : ""}`} onClick={onClick}>
       <div className="card-pic">
-        {movie.hasThumb && base ? (
-          <img src={`${base}/thumb/${movie.id}`} alt="" draggable={false} />
+        {movie.thumb ? (
+          <img src={movie.thumb} alt="" draggable={false} />
         ) : (
           <div className="poster-fallback">
             <span className="clip">{movie.title}</span>
           </div>
         )}
       </div>
-      {watchers && watchers.length > 0 && (
-        <div className="card-live">
-          <span className="card-live-faces">
-            {watchers.slice(0, 5).map((w) => (
-              <AvatarBox key={w.id} avatar={w.avatar} name={w.name} className={`slot-${w.slot}`} />
-            ))}
-          </span>
-          Watching
-        </div>
-      )}
       {onDelete && (
         <button
           className="card-delete"
           aria-disabled={typeof onDelete === "string"}
-          title={typeof onDelete === "string" ? onDelete : "Delete from this computer"}
+          title={typeof onDelete === "string" ? onDelete : "Remove from Hearth (the file stays on your computer)"}
           onClick={(e) => {
             e.stopPropagation();
             if (typeof onDelete === "function") onDelete();
@@ -75,7 +74,17 @@ export default function MovieCard({ movie, base, watchers, onClick, onDelete }: 
           <Trash />
         </button>
       )}
-      {onClick && (
+      {n > 0 && (
+        // The eye: someone is watching it now. Hover (or tap) it for how many and who.
+        <span className="card-eye" tabIndex={0} aria-label={`${n} watching: ${listNames(watchers!.map((w) => w.name))}`} onClick={(e) => e.stopPropagation()}>
+          <Eye />
+          <span className="card-eye-tip" role="tooltip">
+            <b>{n} watching</b>
+            <span>{listNames(watchers!.map((w) => w.name))}</span>
+          </span>
+        </span>
+      )}
+      {playable && (
         <div className="play-hint">
           <Play />
         </div>
@@ -84,11 +93,11 @@ export default function MovieCard({ movie, base, watchers, onClick, onDelete }: 
         <div className="card-title">{movie.title}</div>
         <div className="card-meta">
           <StatusTag movie={movie} />
+          {showOwner && movie.status === "ready" && <span className="card-owner clip">{movie.mine ? "Yours" : `${movie.ownerName}'s`}</span>}
           <span>{fmtDuration(movie.duration)}</span>
           <span>{fmtSize(movie.size)}</span>
         </div>
       </div>
-      {movie.status === "partial" && <div className="bar" style={{ width: `${movie.progress * 100}%` }} />}
     </div>
   );
 }

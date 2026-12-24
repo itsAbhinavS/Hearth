@@ -2,10 +2,10 @@
 //
 // Mic → Chromium's echo cancellation / noise suppression / auto gain (same as a
 // Meet call, and it also cancels the video sound this app is playing) → Opus at
-// 32 kbps in 20 ms frames (WebCodecs) → Rust → QUIC datagram. A guest sends to the
-// host; the host plays it and forwards it to the other guests.
+// 32 kbps in 20 ms frames (WebCodecs) → the voice data channel to Hearth Server, which
+// passes it to everyone else.
 //
-// Everyone else → Rust (which says who's talking) → one Opus decoder and one small
+// Everyone else → the server (which says who's talking) → one Opus decoder and one small
 // jitter buffer (AudioWorklet) per person → their own volume → speakers. Web Audio
 // mixes the voices.
 // Wire format of a frame: [seq: u16 big endian][opus packet].
@@ -126,7 +126,7 @@ export class VoiceController {
   private speakers = new Map<string, Speaker>();
 
   start() {
-    this.subs.push(on<{ from: string; frame: number[] }>("voice", (v) => this.receive(v.from, v.frame)));
+    this.subs.push(on<{ from: string; frame: Uint8Array }>("voice", (v) => this.receive(v.from, v.frame)));
     this.subs.push(
       on<{ type?: string; micOn?: boolean; from?: string }>("sync", (m) => {
         if (m?.type === "voice" && m.from) this.setPeer(m.from, { micOn: !!m.micOn });
@@ -376,7 +376,7 @@ export class VoiceController {
         this.seq = (this.seq + 1) & 0xffff;
         chunk.copyTo(bytes.subarray(2));
         this.lastSent = Date.now();
-        api.voiceSend(Array.from(bytes)).catch(() => {});
+        api.voiceSend(bytes).catch(() => {});
       },
       // The encoder closes itself on an error; the next frame builds a new one.
       error: () => {
@@ -459,8 +459,8 @@ export class VoiceController {
     return dec;
   }
 
-  private receive(from: string, frame: number[]) {
-    if (!from || !Array.isArray(frame) || frame.length < 3) return;
+  private receive(from: string, frame: Uint8Array) {
+    if (!from || !(frame instanceof Uint8Array) || frame.length < 3) return;
     this.ensureContext();
     const sp = this.speaker(from);
     if (!sp) return;

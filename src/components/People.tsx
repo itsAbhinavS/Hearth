@@ -83,7 +83,7 @@ export default function People({
         );
       })}
       {max !== undefined && (
-        <span className="people-count" title={`${members.length} of up to ${max} people in the room`}>
+        <span className="people-count" title={`${members.length} of up to ${max} people connected`}>
           <Users /> {members.length}/{max}
         </span>
       )}

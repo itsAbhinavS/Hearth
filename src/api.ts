@@ -1,81 +1,84 @@
-import { invoke } from "@tauri-apps/api/core";
-import { listen, UnlistenFn } from "@tauri-apps/api/event";
+// What Hearth web's screens use: your profile, your own videos, the connection to
+// Hearth Server, and the sync / voice messages that travel over it.
 
+import { HearthClient } from "./client/client";
+import { LocalLibrary } from "./client/local";
+import type { Person } from "./shared/protocol";
+
+/** Your own videos (kept by this browser; the files stay on your computer). */
+export const local = new LocalLibrary();
+/** The connection to Hearth Server. */
+export const client = new HearthClient(local);
+
+/** A video card: one of yours, or one in the shared library. */
 export type MovieInfo = {
   id: string;
   title: string;
   size: number;
   duration: number;
-  status: "ready" | "partial" | "missing";
-  progress: number;
+  /** ready: can play. locked: this browser needs "Allow" for the file. missing: the file, or its owner, isn't here. */
+  status: "ready" | "locked" | "missing";
   hasThumb: boolean;
+  /** JPEG data URL. */
+  thumb?: string;
+  /** Who has it (in the shared library). */
+  owner?: string;
+  ownerName?: string;
+  /** It's on this computer. */
+  mine?: boolean;
 };
 
-/** A remembered person, as last checked. */
-export type PartnerStatus = { id: string; name: string; avatar: string; online: boolean; hosting: boolean; busy: boolean };
+/** Someone connected to the server. */
+export type Member = Person & { host: boolean };
 
 /** Your name and avatar ("style:seed", or "" for the first letter; see avatar.ts). */
 export type Profile = { name: string | null; avatar: string | null };
 
-/** Someone in the room. */
-export type Member = { id: string; name: string; avatar: string; host: boolean; online: boolean; reconnecting: boolean; slot: number };
-export type Members = { members: Member[]; you: string; max: number };
+const PROFILE_KEY = "hearth-web-profile";
 
-export type BufferStatus = { ahead: number; progress: number };
-
-/** The automatic updater (src-tauri/src/update.rs). */
-export type UpdateStatus = {
-  phase: "checking" | "current" | "offline" | "available" | "downloading" | "paused" | "verifying" | "ready" | "installing" | "failed";
-  current: string;
-  version: string | null;
-  notes: string;
-  downloaded: number;
-  total: number;
-  speed: number;
-  error: string | null;
-};
-
-export const api = {
-  getProfile: () => invoke<Profile>("get_profile"),
-  setProfile: (name: string, avatar: string) => invoke<void>("set_profile", { name, avatar }),
-  streamBase: () => invoke<string>("stream_base"),
-  library: () => invoke<MovieInfo[]>("library_list"),
-  /** Adds a video to the library under `title` (empty: the file's name). */
-  importMovie: (path: string, title: string) => invoke<MovieInfo>("library_import", { path, title }),
-  /** What the upload pop-up shows: name from the file, size, length, a poster frame. */
-  previewMovie: (path: string) => invoke<{ title: string; size: number; duration: number; poster: string }>("library_preview", { path }),
-  /** Deletes a video from this computer only. */
-  deleteMovie: (id: string) => invoke<void>("library_delete", { id }),
-  ffmpegStatus: () => invoke<boolean>("ffmpeg_status"),
-  ffmpegInstall: () => invoke<void>("ffmpeg_install"),
-  /** Opens a room and returns its invite. */
-  hostStart: () => invoke<string>("host_start"),
-  hostAnswer: (id: number, accept: boolean, remember: boolean) => invoke<void>("host_answer", { id, accept, remember }),
-  join: (invite: string) => invoke<{ hostName: string }>("join_session", { invite }),
-  joinPartner: (id: string) => invoke<{ hostName: string }>("join_partner", { id }),
-  partnersList: () => invoke<{ id: string; name: string; added: number }[]>("partners_list"),
-  partnersStatus: () => invoke<PartnerStatus[]>("partners_status"),
-  partnerForget: (id: string) => invoke<void>("partner_forget", { id }),
-  leave: () => invoke<void>("leave_session"),
-  roomMembers: () => invoke<Members>("room_members"),
-  remoteLibrary: () => invoke<MovieInfo[]>("remote_library"),
-  download: (id: string) => invoke<void>("download_start", { id }),
-  bufferStatus: (id: string, position: number) => invoke<BufferStatus>("buffer_status", { id, position }),
-  sendSync: (data: unknown) => invoke<void>("send_sync", { data }),
-  voiceSend: (frame: number[]) => invoke<void>("voice_send", { frame }),
-  updateStatus: () => invoke<UpdateStatus>("update_status"),
-  updateCheck: () => invoke<void>("update_check"),
-};
-
-export function on<T>(event: string, cb: (payload: T) => void): Promise<UnlistenFn> {
-  return listen<T>(event, (e) => cb(e.payload));
+function readProfile(): Profile {
+  try {
+    const p = JSON.parse(localStorage.getItem(PROFILE_KEY) ?? "null");
+    if (p && typeof p === "object") return { name: typeof p.name === "string" ? p.name : null, avatar: typeof p.avatar === "string" ? p.avatar : null };
+  } catch {
+    // Unreadable or blocked storage: start fresh.
+  }
+  return { name: null, avatar: null };
 }
 
-/** Errors that only mean "the user cancelled or started something else". */
+export const api = {
+  getProfile: async (): Promise<Profile> => {
+    const p = readProfile();
+    client.setProfile(p.name ?? "", p.avatar ?? "");
+    return p;
+  },
+  setProfile: async (name: string, avatar: string) => {
+    const clean = name.replace(/\s+/g, " ").trim().slice(0, 32);
+    if (!clean) throw "Please enter a name.";
+    try {
+      localStorage.setItem(PROFILE_KEY, JSON.stringify({ name: clean, avatar }));
+    } catch {
+      throw "Your browser blocked saving the name. Allow site data for this page and try again.";
+    }
+    client.setProfile(clean, avatar);
+  },
+  sendSync: async (m: unknown) => client.sendSync(m),
+  voiceSend: async (frame: Uint8Array) => client.sendVoice(frame),
+};
+
+type Unlisten = () => void;
+
+/** Sync and voice messages from the server. */
+export function on<T>(event: "sync" | "voice", cb: (payload: T) => void): Promise<Unlisten> {
+  return Promise.resolve(client.on(event, cb as never));
+}
+
 export function isCancelled(e: unknown): boolean {
   return errText(e) === "Cancelled.";
 }
 
 export function errText(e: unknown): string {
-  return typeof e === "string" ? e : e instanceof Error ? e.message : String(e);
+  if (typeof e === "string") return e;
+  if (e instanceof Error) return e.message;
+  return String(e);
 }
