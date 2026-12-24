@@ -12,7 +12,7 @@ vi.mock("./api", () => ({ api: {}, on: () => Promise.resolve(() => {}) }));
 import { HIGH_WATER, SyncController, type Transport } from "./sync";
 import type { MovieInfo } from "./api";
 
-const MOVIE: MovieInfo = { id: "a".repeat(64), title: "Ember", duration: 600, size: 1, status: "ready", progress: 1, hasThumb: false };
+const MOVIE: MovieInfo = { id: "a".repeat(64), title: "Ember", duration: 600, size: 1, status: "ready", hasThumb: false };
 const OTHER: MovieInfo = { ...MOVIE, id: "b".repeat(64), title: "Northern Lights" };
 const NAMES = ["Meera", "Riya", "Kabir", "Anu"];
 

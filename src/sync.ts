@@ -25,16 +25,19 @@
 // "Watch together?" and the video waits for them, until they open it, say "Not now" or
 // someone in it presses "Start without".
 //
-// Messages a guest receives carry `from` (the sender's device id, added by the Rust
-// side, so nobody can pretend to be someone else). The host is "". The host answers a
-// guest's ping with `to` set, and the Rust side delivers that answer to that guest only.
+// The host is Hearth Server (server/engine.ts), which keeps the books but never watches
+// anything itself (`hostWatches` false). Every person is a guest.
+//
+// Messages the host receives carry `from` (the sender's id, added by the server, so
+// nobody can pretend to be someone else). The host answers a guest's ping with `to`
+// set, and the server delivers that answer to that guest only.
 //
 // Messages can be lost (a dropped connection, a reconnect). Nothing depends on any
 // single message arriving: the host re-sends the whole state every couple of seconds,
 // and every guest re-sends its status twice a second, so everyone comes back in line
 // once messages flow again.
 
-import { api, on, MovieInfo } from "./api";
+import type { MovieInfo } from "./api";
 
 /** Pause a video when anyone in it has less than this buffered (seconds). */
 export const LOW_WATER = 3;
@@ -91,15 +94,10 @@ type Status = FullStatus & { ts: number };
 /** A guest as the host's app knows them: online now, or `away` while they reconnect. */
 export type Guest = { id: string; name: string; online: boolean; away?: boolean };
 
-/** How sync messages travel. The app uses the Rust side; tests use a fake network. */
+/** How sync messages travel: the server and the browser use WebRTC, tests a fake network. */
 export type Transport = {
   send: (msg: unknown) => Promise<unknown>;
   listen: (cb: (msg: never) => void) => Promise<() => void>;
-};
-
-const appTransport: Transport = {
-  send: (msg) => api.sendSync(msg),
-  listen: (cb) => on("sync", cb),
 };
 
 type Cmd = {
@@ -161,11 +159,13 @@ export class SyncController {
     readonly me: string,
     /** Host: the guests in the room. */
     private guests: () => Guest[],
-    private net: Transport = appTransport,
+    private net: Transport,
     /** This computer's clock (ms). Tests give each side its own, skewed clock. */
     private now: () => number = Date.now,
     /** Guest: this person's device id as the host sees it. */
     private myIdOf: () => string = () => "",
+    /** Host: false when the host is only a server and never watches (Hearth Server). */
+    private hostWatches = true,
   ) {}
 
   /** This person's id in `members`, `invited` and `waitId` (the host is always ""). */
@@ -185,6 +185,9 @@ export class SyncController {
   }
 
   start() {
+    // The host counts its states from its clock: a server that restarts carries on
+    // above every number it sent before, so guests never take its news for old news.
+    if (this.role === "host") this.state = { ...this.state, seq: Math.max(this.state.seq, Math.floor(this.now())) };
     this.unlisten = this.net.listen((m: Msg) => this.receive(m));
     this.timers.push(window.setInterval(() => this.tick(), 250));
     if (this.role === "guest") {
@@ -378,7 +381,7 @@ export class SyncController {
   /** Host: the people watching nothing right now (they get "Watch together?"). */
   private idle(except: string) {
     const out: string[] = [];
-    if (except !== "" && !this.mine) out.push("");
+    if (this.hostWatches && except !== "" && !this.mine) out.push("");
     for (const g of this.guests()) {
       if (!g.online || g.id === except) continue;
       if (!this.remote.get(g.id)?.watching) out.push(g.id);
