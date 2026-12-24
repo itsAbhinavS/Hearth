@@ -21,12 +21,16 @@ The installer isn't code-signed yet, so Windows may say "Windows protected your 
 
 | | |
 |---|---|
-| ![Intro screen on first launch](docs/screenshots/welcome.jpg) | ![Name and avatar picker on first launch](docs/screenshots/name.jpg) |
+| ![The shared library in Hearth web, with the eye showing who is watching and one notice](docs/screenshots/room.jpg) | ![The player with everyone's avatars and the mic](docs/screenshots/player.jpg) |
+| **The shared library.** Everyone's videos with thumbnail, length, size and whose it is. The eye shows who is watching, and one notice asks if you'd like to join them. | **Player.** Play, pause and seek stay in sync for everyone in the video; avatars, mic and controls fade while watching. |
+| ![Hearth Server on, with 3 of 6 people connected](docs/screenshots/server.jpg) | ![Hearth web's home screen with My videos](docs/screenshots/home.jpg) |
+| **Hearth Server.** Start it, copy the token, keep it open. It shows that it's on, who's connected and how fast it's sending and receiving. | **Home.** Join with the token, and your own videos, which stay on your computer. |
+| ![Intro screen on a first visit](docs/screenshots/welcome.jpg) | ![Name and avatar picker on a first visit](docs/screenshots/name.jpg) |
 | **First visit.** A one-line welcome. No account. | **Your name and avatar.** Type a name and pick an avatar, or keep your first letter. |
-| ![Profile pop-up over a frosted backdrop](docs/screenshots/profile.jpg) | ![The player with everyone's avatars and the mic](docs/screenshots/player.jpg) |
-| **Profile.** Click your own name or avatar to rename yourself or pick another avatar. Everyone connected sees it at once. | **Player.** Play, pause and seek stay in sync; avatars, mic and controls fade while watching. |
+| ![Profile pop-up over a frosted backdrop](docs/screenshots/profile.jpg) | |
+| **Profile.** Click your own avatar to rename yourself or pick another one. Everyone connected sees it at once. | |
 
-The videos in these screenshots are abstract test clips made with ffmpeg. Abhinav, Meera and Riya are demo names.
+Screenshots from version 0.3.1. The videos are abstract test clips made with ffmpeg; Meera, Riya, Kabir and Anu are demo names.
 
 ---
 
@@ -124,7 +128,7 @@ Output: `src-tauri/target/release/bundle/nsis/Hearth_<version>_x64-setup.exe`
 
 ### Updates (automatic)
 
-Hearth Server updates itself and nobody has to accept anything. A minute after it opens, and every 30 minutes after that, it looks for a new version in the background (every 30 s while offline), downloads it with a small progress card in the corner, and installs it, then opens again by itself. Nobody watching is ever cut off: the card says **"Hearth 0.3.0 is ready. It installs once nobody is connected."** If the server was on, the new version starts it again with the same token.
+Hearth Server updates itself and nobody has to accept anything. A minute after it opens, and every 30 minutes after that, it looks for a new version in the background (every 30 s while offline), downloads it with a small progress card in the corner, and installs it, then opens again by itself. Nobody watching is ever cut off: the card says, for example, **"Hearth 0.4.0 is ready. It installs once nobody is connected."** If the server was on, the new version starts it again with the same token.
 
 Where it looks: `https://github.com/itsAbhinavS/Hearth/releases/latest/download/latest.json`. That file names the version, installer URL, size and SHA-256, signed with an ed25519 key whose public half is compiled into the app (`PUBLIC_KEY` in `update.rs`). An unsigned release, a file that doesn't match the hash, or an older version is never run.
 
@@ -169,11 +173,19 @@ cd src-tauri && cargo test --test update  # the automatic updater (~10 s)
 - `src/shared/shared.test.ts`: tokens (round trip, pasted in a message, refusing anything else), sealing (other tokens and altered bytes refused), the MQTT codec (packets split and joined in any way), video pieces and voice frames, the byte cache, and the checks on what the other side sends.
 - `src-tauri/tests/update.rs`: the updater against a local server: no release yet, older versions, forged or altered manifests, offline then online, pause and resume, a dropped connection, a damaged download that is never run, and waiting while someone is connected.
 
+## Releases
+
+- **0.3.1**: the maximize button showed only a corner of its square on screens set to 125% scaling; the window buttons now stay sharp at any scaling.
+- **0.3.0**: Hearth becomes Hearth Server (Windows) and Hearth web (browser). An installed 0.2.0 updated to it by itself.
+- **0.2.0**: the first peer-to-peer desktop app, where the host's PC streamed to up to four others.
+
+Every release, with its installer and notes, is on the [releases page](https://github.com/itsAbhinavS/Hearth/releases).
+
 ## Branches
 
-- `main`: stable versions only.
+- `main`: stable versions only. Every release is tagged on it (`v0.3.1`, …).
 - `develop`: integration branch; features land here once they work.
-- `feature/*`: one branch per feature, merged into `develop` when done.
+- `feature/*`: one branch per feature, merged into `develop` when done. They're all on GitHub, so each piece of work can be looked at on its own.
 
 ## Status (prototype)
 
