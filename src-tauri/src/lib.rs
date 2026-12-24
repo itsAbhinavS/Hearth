@@ -1,10 +1,11 @@
+pub mod invite;
 pub mod library;
 pub mod media;
 pub mod net;
 pub mod partners;
 pub mod profile;
-pub mod rendezvous;
 pub mod stream;
+pub mod update;
 
 use std::{path::PathBuf, sync::Arc};
 
@@ -23,6 +24,7 @@ pub struct AppState {
     pub net: Arc<Net>,
     pub stream_port: u16,
     pub emit: Emit,
+    pub updater: Arc<update::Updater>,
 }
 
 type State<'a> = tauri::State<'a, Arc<AppState>>;
@@ -90,17 +92,23 @@ async fn ffmpeg_install() -> CmdResult<()> {
 
 #[tauri::command]
 async fn host_start(state: State<'_>) -> CmdResult<String> {
-    state.net.host(state.profile.display_name()).await.map_err(err)
+    let invite = state.net.host(state.profile.display_name()).await.map_err(err)?;
+    // Dev only: lets a script hand the invite to other copies on the same PC.
+    #[cfg(debug_assertions)]
+    if std::env::var_os("HEARTH_PRINT_INVITE").is_some() {
+        println!("HEARTH_INVITE {invite}");
+    }
+    Ok(invite)
 }
 
 #[tauri::command]
-fn host_answer(state: State, accept: bool, remember: bool) {
-    state.net.answer_join(accept, remember);
+fn host_answer(state: State, id: u64, accept: bool, remember: bool) {
+    state.net.answer_join(id, accept, remember);
 }
 
 #[tauri::command]
-async fn join_session(state: State<'_>, code: String) -> CmdResult<JoinInfo> {
-    state.net.join(&code, state.profile.display_name()).await.map_err(err)
+async fn join_session(state: State<'_>, invite: String) -> CmdResult<JoinInfo> {
+    state.net.join(&invite, state.profile.display_name()).await.map_err(err)
 }
 
 #[tauri::command]
@@ -108,13 +116,13 @@ async fn join_partner(state: State<'_>, id: String) -> CmdResult<JoinInfo> {
     state.net.join_partner(&id, state.profile.display_name()).await.map_err(err)
 }
 
-/// Trusted partners, checked live (online / hosting). Takes up to ~8 s when one is offline.
+/// Remembered people, checked live (online / hosting). Takes up to ~8 s when one is offline.
 #[tauri::command]
 async fn partners_status(state: State<'_>) -> CmdResult<Vec<PartnerStatus>> {
     Ok(state.net.partners_status().await)
 }
 
-/// Trusted partners as last seen, without touching the network.
+/// Remembered people as last seen, without touching the network.
 #[tauri::command]
 fn partners_list(state: State) -> Vec<partners::Partner> {
     state.net.partners()
@@ -132,6 +140,11 @@ async fn leave_session(state: State<'_>) -> CmdResult<()> {
 }
 
 #[tauri::command]
+async fn room_members(state: State<'_>) -> CmdResult<Value> {
+    Ok(serde_json::json!({ "members": state.net.room_members().await, "you": state.net.id().to_string(), "max": net::MAX_PEOPLE }))
+}
+
+#[tauri::command]
 async fn remote_library(state: State<'_>) -> CmdResult<Vec<MovieInfo>> {
     Ok(state.net.remote_library().await)
 }
@@ -141,7 +154,7 @@ async fn download_start(state: State<'_>, id: String) -> CmdResult<()> {
     state.net.ensure_download(&id).await.map_err(err)
 }
 
-/// How much of the movie is ready ahead of `position` (seconds) and overall progress.
+/// How much of the video is ready ahead of `position` (seconds) and overall progress.
 #[tauri::command]
 fn buffer_status(state: State, id: String, position: f64) -> Value {
     match state.library.downloaded_ahead(&id, position) {
@@ -154,6 +167,80 @@ fn buffer_status(state: State, id: String, position: f64) -> Value {
 async fn voice_send(state: State<'_>, frame: Vec<u8>) -> CmdResult<()> {
     state.net.send_voice(frame).await;
     Ok(())
+}
+
+#[tauri::command]
+fn update_status(state: State) -> update::Status {
+    state.updater.status()
+}
+
+#[tauri::command]
+fn update_check(state: State) {
+    state.updater.wake();
+}
+
+// async: runs on Tauri's tokio runtime, which the download task needs.
+#[tauri::command]
+async fn update_download(state: State<'_>) -> CmdResult<()> {
+    state.updater.download();
+    Ok(())
+}
+
+#[tauri::command]
+fn update_pause(state: State) {
+    state.updater.pause();
+}
+
+#[tauri::command]
+fn update_cancel(state: State) {
+    state.updater.cancel();
+}
+
+/// The update checker. Debug builds only check when HEARTH_UPDATE_URL points at a
+/// test server (HEARTH_UPDATE_KEY = its public key), so dev runs never get blocked.
+fn start_updater(app: &tauri::App, dir: &std::path::Path, emit: Emit) -> anyhow::Result<Arc<update::Updater>> {
+    let handle = app.handle().clone();
+    let install: update::Install = Arc::new(move |exe: &std::path::Path| {
+        #[cfg(debug_assertions)]
+        if std::env::var_os("HEARTH_UPDATE_DRY_RUN").is_some() {
+            tracing::info!("dry run: would install {}", exe.display());
+            return Ok(());
+        }
+        // Passive: a progress window only, and Hearth starts again when it's done.
+        std::process::Command::new(exe).args(["/P", "/R"]).spawn()?;
+        let handle = handle.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(700)).await;
+            handle.exit(0);
+        });
+        Ok(())
+    });
+    let current = app.package_info().version.clone();
+    #[allow(unused_mut)]
+    let mut cfg = update::Config::new(current, dir.join("updates"), install);
+    #[cfg(debug_assertions)]
+    let enabled = match std::env::var("HEARTH_UPDATE_URL") {
+        Ok(url) => {
+            cfg.manifest_url = url;
+            if let Ok(key) = std::env::var("HEARTH_UPDATE_KEY") {
+                cfg.public_key = update::parse_key(&key)?;
+            }
+            if let Some(secs) = std::env::var("HEARTH_UPDATE_RETRY_SECS").ok().and_then(|s| s.parse().ok()) {
+                cfg.retry_offline = std::time::Duration::from_secs(secs);
+            }
+            true
+        }
+        Err(_) => false,
+    };
+    #[cfg(not(debug_assertions))]
+    let enabled = true;
+    let updater = update::Updater::new(cfg, emit)?;
+    if enabled {
+        tauri::async_runtime::spawn(updater.clone().run());
+    } else {
+        tauri::async_runtime::block_on(updater.check_disabled());
+    }
+    Ok(updater)
 }
 
 #[tauri::command]
@@ -186,12 +273,14 @@ pub fn run() {
             })?;
             let profile = ProfileStore::open(&dir);
             net.set_name(profile.display_name());
+            let updater = start_updater(app, &dir, emit.clone())?;
             app.manage(Arc::new(AppState {
                 profile,
                 library,
                 net,
                 stream_port,
                 emit,
+                updater,
             }));
             Ok(())
         })
@@ -218,10 +307,16 @@ pub fn run() {
             partner_forget,
             leave_session,
             remote_library,
+            room_members,
             download_start,
             buffer_status,
             send_sync,
-            voice_send
+            voice_send,
+            update_status,
+            update_check,
+            update_download,
+            update_pause,
+            update_cancel
         ])
         .run(tauri::generate_context!())
         .expect("error while running Hearth");

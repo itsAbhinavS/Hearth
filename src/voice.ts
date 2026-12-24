@@ -1,10 +1,13 @@
 // Voice chat.
 //
 // Mic → Chromium's echo cancellation / noise suppression / auto gain (same as a
-// Meet call, and it also cancels the movie sound this app is playing) → Opus at
-// 32 kbps in 20 ms frames (WebCodecs) → Rust → QUIC datagram to the partner.
+// Meet call, and it also cancels the video sound this app is playing) → Opus at
+// 32 kbps in 20 ms frames (WebCodecs) → Rust → QUIC datagram. A guest sends to the
+// host; the host plays it and forwards it to the other guests.
 //
-// Partner → Rust → Opus decode → small jitter buffer in an AudioWorklet → speakers.
+// Everyone else → Rust (which says who's talking) → one Opus decoder and one small
+// jitter buffer (AudioWorklet) per person → their own volume → speakers. Web Audio
+// mixes the voices.
 // Wire format of a frame: [seq: u16 big endian][opus packet].
 
 import { api, on } from "./api";
@@ -16,7 +19,7 @@ declare const MediaStreamTrackProcessor: {
 const SAMPLE_RATE = 48000;
 
 // Plays decoded audio with ~60 ms of buffering; drops old audio if it piles up so
-// the delay never creeps up during a long movie.
+// the delay never creeps up during a long video.
 const WORKLET = `
 class HearthVoiceOut extends AudioWorkletProcessor {
   constructor() {
@@ -52,15 +55,28 @@ class HearthVoiceOut extends AudioWorkletProcessor {
 registerProcessor("hearth-voice-out", HearthVoiceOut);
 `;
 
+/** Someone else in the room, as far as voice goes. */
+export type PeerVoice = { micOn: boolean; level: number; volume: number };
+
 export type VoiceState = {
   micOn: boolean;
   starting: boolean;
   myLevel: number;
-  partnerMicOn: boolean;
-  partnerLevel: number;
-  partnerVolume: number;
+  /** Everyone else, by device id. */
+  peers: Record<string, PeerVoice>;
   error: string | null;
 };
+
+/** One person's playback chain. */
+type Speaker = {
+  decoder: AudioDecoder | null;
+  node: AudioWorkletNode;
+  gain: GainNode;
+  lastSeq: number;
+  lastHeard: number;
+};
+
+const QUIET: PeerVoice = { micOn: false, level: 0, volume: 1 };
 
 function rms(samples: Float32Array) {
   let sum = 0;
@@ -69,15 +85,7 @@ function rms(samples: Float32Array) {
 }
 
 export class VoiceController {
-  state: VoiceState = {
-    micOn: false,
-    starting: false,
-    myLevel: 0,
-    partnerMicOn: false,
-    partnerLevel: 0,
-    partnerVolume: 1,
-    error: null,
-  };
+  state: VoiceState = { micOn: false, starting: false, myLevel: 0, peers: {}, error: null };
   private listeners = new Set<(s: VoiceState) => void>();
   private subs: Promise<() => void>[] = [];
   private timers: number[] = [];
@@ -92,27 +100,27 @@ export class VoiceController {
 
   // playback
   private ctx: AudioContext | null = null;
-  private node: AudioWorkletNode | null = null;
-  private gain: GainNode | null = null;
-  private decoder: AudioDecoder | null = null;
-  private lastSeq = -1;
-  private lastHeard = 0;
+  private workletLoaded = false;
+  private speakers = new Map<string, Speaker>();
 
   start() {
-    this.subs.push(on<number[]>("voice", (frame) => this.receive(frame)));
+    this.subs.push(on<{ from: string; frame: number[] }>("voice", (v) => this.receive(v.from, v.frame)));
     this.subs.push(
-      on<{ type?: string; micOn?: boolean }>("sync", (m) => {
-        if (m?.type === "voice") this.set({ partnerMicOn: !!m.micOn });
+      on<{ type?: string; micOn?: boolean; from?: string }>("sync", (m) => {
+        if (m?.type === "voice" && m.from) this.setPeer(m.from, { micOn: !!m.micOn });
       }),
     );
     // Audio may only start after a click; resume on the next one if it was blocked.
     document.addEventListener("pointerdown", this.resume);
-    // Re-announce mic state now and then, so a partner who (re)joins knows it.
+    // Re-announce mic state now and then, so someone who (re)joins knows it.
     this.timers.push(window.setInterval(() => this.announce(), 4000));
     // Let the speaking glow fade out when nothing arrives.
     this.timers.push(
       window.setInterval(() => {
-        if (this.state.partnerLevel > 0 && Date.now() - this.lastHeard > 300) this.set({ partnerLevel: 0 });
+        const now = Date.now();
+        for (const [id, sp] of this.speakers) {
+          if ((this.state.peers[id]?.level ?? 0) > 0 && now - sp.lastHeard > 300) this.setPeer(id, { level: 0 });
+        }
       }, 300),
     );
   }
@@ -124,8 +132,7 @@ export class VoiceController {
     this.subs = [];
     this.timers.forEach(clearInterval);
     this.timers = [];
-    this.decoder?.close();
-    this.decoder = null;
+    for (const id of [...this.speakers.keys()]) this.forget(id);
     this.ctx?.close();
     this.ctx = null;
     this.listeners.clear();
@@ -144,13 +151,36 @@ export class VoiceController {
     this.listeners.forEach((fn) => fn(this.state));
   }
 
+  private setPeer(id: string, patch: Partial<PeerVoice>) {
+    const old = this.state.peers[id] ?? QUIET;
+    this.set({ peers: { ...this.state.peers, [id]: { ...old, ...patch } } });
+  }
+
   private announce() {
     api.sendSync({ type: "voice", micOn: this.state.micOn }).catch(() => {});
   }
 
-  setPartnerVolume(v: number) {
-    this.set({ partnerVolume: v });
-    if (this.gain) this.gain.gain.value = v;
+  /** This person's volume, 0 to 1.5. */
+  setVolume(id: string, v: number) {
+    this.setPeer(id, { volume: v });
+    const sp = this.speakers.get(id);
+    if (sp) sp.gain.gain.value = v;
+  }
+
+  /** They left the room: free their decoder. */
+  forget(id: string) {
+    const sp = this.speakers.get(id);
+    if (sp) {
+      if (sp.decoder && sp.decoder.state !== "closed") sp.decoder.close();
+      sp.node.disconnect();
+      sp.gain.disconnect();
+      this.speakers.delete(id);
+    }
+    if (this.state.peers[id]) {
+      const peers = { ...this.state.peers };
+      delete peers[id];
+      this.set({ peers });
+    }
   }
 
   async toggleMic() {
@@ -182,7 +212,7 @@ export class VoiceController {
       });
       return;
     }
-    this.ensurePlayback(); // a click just happened, so audio is allowed to start
+    this.ensureContext(); // a click just happened, so audio is allowed to start
     this.set({ micOn: true, starting: false });
     this.announce();
     this.pump(this.stream.getAudioTracks()[0]);
@@ -249,55 +279,82 @@ export class VoiceController {
 
   // ------------------------------------------------------------ playback
 
-  private ensurePlayback() {
+  private ensureContext() {
     if (this.ctx) {
       if (this.ctx.state === "suspended") this.ctx.resume();
       return;
     }
     const ctx = new AudioContext({ sampleRate: SAMPLE_RATE, latencyHint: "interactive" });
     this.ctx = ctx;
+    this.workletLoaded = false;
     const url = URL.createObjectURL(new Blob([WORKLET], { type: "application/javascript" }));
-    ctx.audioWorklet.addModule(url).then(() => {
-      if (this.ctx !== ctx) return;
-      this.node = new AudioWorkletNode(ctx, "hearth-voice-out", { outputChannelCount: [2] });
-      this.gain = ctx.createGain();
-      this.gain.gain.value = this.state.partnerVolume;
-      this.node.connect(this.gain).connect(ctx.destination);
-    });
-    this.decoder = new AudioDecoder({
+    ctx.audioWorklet
+      .addModule(url)
+      .then(() => {
+        if (this.ctx === ctx) this.workletLoaded = true;
+      })
+      .catch(() => {
+        // Try again from scratch on the next frame.
+        if (this.ctx === ctx) {
+          this.ctx = null;
+          ctx.close();
+        }
+      });
+  }
+
+  private speaker(id: string): Speaker | null {
+    const have = this.speakers.get(id);
+    if (have) return have;
+    const ctx = this.ctx;
+    if (!ctx || !this.workletLoaded) return null; // frames before the worklet is ready are dropped
+    const node = new AudioWorkletNode(ctx, "hearth-voice-out", { outputChannelCount: [2] });
+    const gain = ctx.createGain();
+    gain.gain.value = this.state.peers[id]?.volume ?? 1;
+    node.connect(gain).connect(ctx.destination);
+    const sp: Speaker = { decoder: null, node, gain, lastSeq: -1, lastHeard: 0 };
+    this.speakers.set(id, sp);
+    return sp;
+  }
+
+  private decoderFor(id: string, sp: Speaker) {
+    if (sp.decoder && sp.decoder.state !== "closed") return sp.decoder;
+    const dec = new AudioDecoder({
       output: (data) => {
         const pcm = new Float32Array(data.numberOfFrames);
         data.copyTo(pcm, { planeIndex: 0, format: "f32-planar" });
         data.close();
-        this.node?.port.postMessage(pcm, [pcm.buffer]);
-        this.lastHeard = Date.now();
-        this.set({ partnerLevel: rms(pcm) });
+        sp.node.port.postMessage(pcm, [pcm.buffer]);
+        sp.lastHeard = Date.now();
+        this.setPeer(id, { level: rms(pcm) });
       },
       error: () => {
-        this.decoder = null; // rebuilt on the next frame
+        sp.decoder = null; // rebuilt on the next frame
       },
     });
-    this.decoder.configure({ codec: "opus", sampleRate: SAMPLE_RATE, numberOfChannels: 1 });
+    dec.configure({ codec: "opus", sampleRate: SAMPLE_RATE, numberOfChannels: 1 });
+    sp.decoder = dec;
+    return dec;
   }
 
-  private receive(frame: number[]) {
-    if (frame.length < 3) return;
-    if (!this.decoder || this.decoder.state === "closed") {
-      this.ctx?.close();
-      this.ctx = null;
-      this.node = null;
-      this.ensurePlayback();
-    }
+  private receive(from: string, frame: number[]) {
+    if (!from || !Array.isArray(frame) || frame.length < 3) return;
+    this.ensureContext();
+    const sp = this.speaker(from);
+    if (!sp) return;
     const seq = (frame[0] << 8) | frame[1];
     // Drop frames that arrive after a newer one (late = useless for live voice).
-    if (this.lastSeq >= 0 && Date.now() - this.lastHeard < 2000) {
-      const diff = (seq - this.lastSeq + 0x10000) & 0xffff;
+    if (sp.lastSeq >= 0 && Date.now() - sp.lastHeard < 2000) {
+      const diff = (seq - sp.lastSeq + 0x10000) & 0xffff;
       if (diff === 0 || diff > 0x8000) return;
     }
-    this.lastSeq = seq;
-    if (!this.state.partnerMicOn) this.set({ partnerMicOn: true });
-    this.decoder!.decode(
-      new EncodedAudioChunk({ type: "key", timestamp: seq * 20000, data: new Uint8Array(frame.slice(2)) }),
-    );
+    sp.lastSeq = seq;
+    if (!this.state.peers[from]?.micOn) this.setPeer(from, { micOn: true });
+    try {
+      this.decoderFor(from, sp).decode(
+        new EncodedAudioChunk({ type: "key", timestamp: seq * 20000, data: new Uint8Array(frame.slice(2)) }),
+      );
+    } catch {
+      sp.decoder = null; // a broken frame; start over with the next one
+    }
   }
 }

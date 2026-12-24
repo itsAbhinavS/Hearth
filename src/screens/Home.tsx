@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef } from "react";
 import type { MovieInfo } from "../api";
 import Logo from "../components/Logo";
 import MovieCard from "../components/MovieCard";
@@ -22,12 +22,18 @@ import { Broadcast, SignIn } from "../icons";
 
 export default function Home({ name, base, library, partners, onJoinPartner, onForgetPartner, onHost, onJoin, onImported }: Props) {
   const latest = library.find((m) => m.hasThumb);
-  const [scrolled, setScrolled] = useState(false);
-  const page = useRef<HTMLDivElement>(null);
+  // Only the library panel scrolls; the rest of Home stays put.
+  const shelf = useRef<HTMLDivElement>(null);
   return (
-    <div className="home" ref={page} onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 8)}>
-      <OverlayScrollbar target={page} />
-      <header className={`topbar ${scrolled ? "solid" : ""}`} data-tauri-drag-region>
+    <div className="home">
+      <div
+        className={`hero backdrop ${latest && base ? "has-image" : ""}`}
+        style={latest && base ? { backgroundImage: `url(${base}/thumb/${latest.id})` } : undefined}
+      >
+        <div className="hero-shade" />
+      </div>
+
+      <header className="topbar" data-tauri-drag-region>
         <Logo />
         <div className="topbar-right" data-tauri-drag-region>
           <span className="me-chip">
@@ -37,35 +43,32 @@ export default function Home({ name, base, library, partners, onJoinPartner, onF
         </div>
       </header>
 
-      <section
-        className={`hero ${latest && base ? "has-image" : ""}`}
-        style={latest && base ? { backgroundImage: `url(${base}/thumb/${latest.id})` } : undefined}
-      >
-        <div className="hero-shade" />
-        <div className="hero-content">
-          <h1>Movie night, together.</h1>
-          <p>Host a room from your own computer, or join your partner with their 6-digit code.</p>
-          <div className="hero-actions">
-            <button className="btn red big" onClick={onHost}>
-              <Broadcast /> Host
-            </button>
-            <button className="btn grey big" onClick={onJoin}>
-              <SignIn /> Join
-            </button>
-          </div>
-          <Partners partners={partners} onJoin={onJoinPartner} onForget={onForgetPartner} />
+      <section className="home-intro">
+        <p>Movies, shows or short clips. Host a room from your computer, or join someone with the invite they sent you.</p>
+        <div className="hero-actions">
+          <button className="btn red big" onClick={onHost}>
+            <Broadcast /> Host
+          </button>
+          <button className="btn grey big" onClick={onJoin}>
+            <SignIn /> Join
+          </button>
         </div>
+        <Partners partners={partners} onJoin={onJoinPartner} onForget={onForgetPartner} />
       </section>
 
-      <div className="rows">
-        <h2 className="row-title">My movies</h2>
-        <div className="row">
-          <ImportZone onImported={onImported} />
-          {library.map((m) => (
-            <MovieCard key={m.id} movie={m} base={base} />
-          ))}
+      <section className="library-panel">
+        <h2 className="row-title">My library</h2>
+        <div className="library-scroll" ref={shelf}>
+          <div className="row">
+            <ImportZone onImported={onImported} />
+            {library.map((m) => (
+              <MovieCard key={m.id} movie={m} base={base} />
+            ))}
+          </div>
         </div>
-      </div>
+      </section>
+      {/* Outside the panel: its backdrop blur would otherwise pin the fixed scrollbar to it. */}
+      <OverlayScrollbar target={shelf} inside />
     </div>
   );
 }

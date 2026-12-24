@@ -1,14 +1,14 @@
 import { useEffect, useState } from "react";
-import { api, errText, on } from "../api";
+import { api, errText, isCancelled, on } from "../api";
 
-export function HostingModal({ onReady, onCancel }: { onReady: (code: string) => void; onCancel: () => void }) {
+export function HostingModal({ onReady, onCancel }: { onReady: (invite: string) => void; onCancel: () => void }) {
   const [error, setError] = useState("");
   useEffect(() => {
     let cancelled = false;
     api
       .hostStart()
-      .then((code) => !cancelled && onReady(code))
-      .catch((e) => !cancelled && setError(errText(e)));
+      .then((invite) => !cancelled && onReady(invite))
+      .catch((e) => !cancelled && !isCancelled(e) && setError(errText(e)));
     return () => {
       cancelled = true;
     };
@@ -24,7 +24,7 @@ export function HostingModal({ onReady, onCancel }: { onReady: (code: string) =>
         ) : (
           <>
             <div className="spinner" />
-            <p className="muted">Getting your computer ready and announcing the room. This takes a few seconds.</p>
+            <p className="muted">Getting your computer ready. This takes a few seconds.</p>
           </>
         )}
         <div className="modal-actions">
@@ -38,8 +38,9 @@ export function HostingModal({ onReady, onCancel }: { onReady: (code: string) =>
 }
 
 export function JoinModal({ onJoined, onCancel }: { onJoined: (hostName: string) => void; onCancel: () => void }) {
-  const [code, setCode] = useState("");
+  const [invite, setInvite] = useState("");
   const [stage, setStage] = useState<"enter" | "finding" | "waiting">("enter");
+  const ready = /hearth-/i.test(invite) && invite.replace(/\s/g, "").length > 30;
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -51,13 +52,14 @@ export function JoinModal({ onJoined, onCancel }: { onJoined: (hostName: string)
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (code.length !== 6) return;
+    if (!ready || stage !== "enter") return;
     setError("");
     setStage("finding");
     try {
-      const info = await api.join(code);
+      const info = await api.join(invite);
       onJoined(info.hostName);
     } catch (err) {
+      if (isCancelled(err)) return;
       setError(errText(err));
       setStage("enter");
     }
@@ -71,18 +73,24 @@ export function JoinModal({ onJoined, onCancel }: { onJoined: (hostName: string)
   return (
     <div className="modal-back">
       <form className="modal" onSubmit={submit}>
-        <h2>Join your partner</h2>
+        <h2>Join a room</h2>
         {stage === "enter" ? (
           <>
-            <p className="muted">Enter the 6-digit code from the host's screen.</p>
-            <input
+            <p className="muted">Paste the invite the host sent you.</p>
+            <textarea
               autoFocus
-              className="input code"
-              inputMode="numeric"
-              maxLength={6}
-              value={code}
-              onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
-              placeholder="······"
+              className="input invite"
+              rows={3}
+              spellCheck={false}
+              value={invite}
+              onChange={(e) => setInvite(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  e.currentTarget.form?.requestSubmit();
+                }
+              }}
+              placeholder="hearth-…"
             />
             {error && <p className="error">{error}</p>}
           </>
@@ -90,7 +98,7 @@ export function JoinModal({ onJoined, onCancel }: { onJoined: (hostName: string)
           <>
             <div className="spinner" />
             <p className="muted" style={{ textAlign: "center" }}>
-              {stage === "finding" ? "Finding the room…" : "Waiting for the host to let you in…"}
+              {stage === "finding" ? "Connecting to the host…" : "Waiting for the host to let you in…"}
             </p>
           </>
         )}
@@ -99,7 +107,7 @@ export function JoinModal({ onJoined, onCancel }: { onJoined: (hostName: string)
             Cancel
           </button>
           {stage === "enter" && (
-            <button className="btn red" disabled={code.length !== 6}>
+            <button className="btn red" disabled={!ready}>
               Join
             </button>
           )}
@@ -109,19 +117,33 @@ export function JoinModal({ onJoined, onCancel }: { onJoined: (hostName: string)
   );
 }
 
-export function JoinRequestModal({ name, onAnswer }: { name: string; onAnswer: (accept: boolean, remember: boolean) => void }) {
+export function JoinRequestModal({
+  name,
+  waiting = 0,
+  onAnswer,
+}: {
+  name: string;
+  /** More people asking after this one. */
+  waiting?: number;
+  onAnswer: (accept: boolean, remember: boolean) => void;
+}) {
   const [remember, setRemember] = useState(true);
   return (
     <div className="modal-back">
       <div className="modal">
         <h2>{name} wants to join</h2>
-        <p className="muted">They'll see your movies and watch together with you.</p>
+        <p className="muted">They'll see your library and watch together with everyone in the room.</p>
         <label className="check">
           <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
           <span>
-            Remember {name}. Next time they can join from their Home screen, without a code.
+            Remember {name}. Next time they can join from their Home screen, without an invite.
           </span>
         </label>
+        {waiting > 0 && (
+          <p className="muted queue-note">
+            {waiting === 1 ? "1 more person is" : `${waiting} more people are`} waiting to join after {name}.
+          </p>
+        )}
         <div className="modal-actions">
           <button className="btn ghost" onClick={() => onAnswer(false, false)}>
             Decline
@@ -135,7 +157,7 @@ export function JoinRequestModal({ name, onAnswer }: { name: string; onAnswer: (
   );
 }
 
-/** Joining a trusted partner's room directly: no code, no waiting for approval. */
+/** Joining a remembered person's room directly: no invite, no waiting for approval. */
 export function PartnerJoinModal({
   partner,
   onJoined,
@@ -151,7 +173,7 @@ export function PartnerJoinModal({
     api
       .joinPartner(partner.id)
       .then((info) => !cancelled && onJoined(info.hostName))
-      .catch((e) => !cancelled && setError(errText(e)));
+      .catch((e) => !cancelled && !isCancelled(e) && setError(errText(e)));
     return () => {
       cancelled = true;
     };

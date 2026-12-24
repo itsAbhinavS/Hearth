@@ -1,16 +1,18 @@
 # Hearth
 
-Desktop app for two people in different places to watch a movie from the host's own computer in sync, with voice chat. No server: the host's PC is the host. README.md has the full design; this file holds the rules for working on the code.
+Desktop app for friends and family in different places to watch videos (movies, shows, clips, anything) from the host's own computer in sync, with voice chat. No server: the host's PC is the host. README.md has the full design; this file holds the rules for working on the code.
 
 ## Stack
 
 - Tauri 2 desktop app: Rust core in `src-tauri/`, React 19 + TypeScript + Vite UI in `src/`
-- P2P: iroh (QUIC) with the ALPN `hearth/1`. The 6-digit room code finds the host through a pkarr record on the Mainline DHT.
-- Identity and trust: one permanent ed25519 key per install (`identity.key`, `src-tauri/src/partners.rs`). Remembered partners are in `partners.json`. A second ALPN, `hearth/presence/1`, reports online / hosting status, and only to trusted devices.
-- Movies: converted with ffmpeg to H.264/AAC MP4 with faststart. A movie's ID is the BLAKE3 hash of the file. Files are split into 1 MiB chunks, each with its own hash.
+- P2P: iroh (QUIC) with the ALPN `hearth/1`. A room is the host plus up to 4 guests (`MAX_PEOPLE` = 5 in `net.rs`), each guest connected to the host only; the host relays sync, mic state and voice. The host shares an invite (`src-tauri/src/invite.rs`): its endpoint ID plus a random room secret. The guest dials that ID directly.
+- Failures: see the header of `src-tauri/src/net.rs` (pings, reconnecting guests, kept seat, the `epoch` that stops stale tasks). Any change to joining, leaving or sync must keep `tests/scenarios.rs` and `src/sync.test.ts` passing.
+- Identity and trust: one permanent ed25519 key per install (`identity.key`, `src-tauri/src/partners.rs`). Remembered friends and family are in `partners.json`. A second ALPN, `hearth/presence/1`, reports online / hosting status, and only to trusted devices.
+- Videos: converted with ffmpeg to H.264/AAC MP4 with faststart. A video's ID is the BLAKE3 hash of the file. Files are split into 1 MiB chunks, each with its own hash.
 - Downloads use Hearth's own chunk protocol (`src-tauri/src/net.rs`), fetching the chunks at the playhead first. Playback goes through a local axum range server (`src-tauri/src/stream.rs`).
 - Sync: the host holds the playback state (`src/sync.ts`).
 - Voice: the mic is captured in the WebView with echo cancellation, noise suppression and auto gain. It's encoded to Opus with WebCodecs and sent as QUIC datagrams (`src/voice.ts`).
+- Updates: `src-tauri/src/update.rs` checks `latest.json` on the newest GitHub release and blocks the app until a newer signed version is installed. Debug builds skip the check unless `HEARTH_UPDATE_URL` (and `HEARTH_UPDATE_KEY`, `HEARTH_UPDATE_RETRY_SECS`, `HEARTH_UPDATE_DRY_RUN`) point at a test server. Keep `tests/update.rs` passing.
 - Font: Inter, bundled through `@fontsource-variable/inter`. The app loads nothing from a CDN.
 
 ## Icons: Phosphor only, Fill weight only
@@ -23,6 +25,11 @@ Desktop app for two people in different places to watch a movie from the host's 
 - No emoji or Unicode symbols used as icons (▶, ❚❚, ⛶, 🎙️ and so on).
 - The one non-Phosphor graphic is Hearth's own flame mark (from `src-tauri/app-icon.svg`), drawn beside the wordmark by `src/components/Logo.tsx`. Use `<Logo />` wherever the name appears.
 - To find an icon, search phosphoricons.com and use its PascalCase name, e.g. `Play`, `Microphone`, `CornersOut`.
+
+## Wording
+
+- Hearth is for **friends and family**. Never write "partner" (or couple / lover) in UI text, comments or docs: use the person's name, "guest" / "host" for room roles, or "friends and family" / "remembered people". Code names such as `partners.rs`, `PartnerStatus` and the `partner-presence` event stay as they are.
+- Hearth plays **any video**, not only movies. Say "video", "clip" or "library" in UI text, comments and docs ("My library", "Drop a video or clip here"). `MovieInfo`, `movieId` and the `/movie/` route are code names and stay.
 
 ## Look
 
@@ -38,9 +45,14 @@ Netflix-like dark theme: background `#141414`, red `#e50914`, all colours as CSS
 export PATH="$HOME/.cargo/bin:$PATH"
 npm run tauri dev                      # run in development
 npx tsc --noEmit                       # type-check the UI
+npm test                               # sync under bad networks (FUZZ_SEEDS=300 for more)
 cd src-tauri && cargo test --test import   # needs ffmpeg; HEARTH_TEST_VIDEOS=<file>
 cd src-tauri && cargo test --test session  # real P2P run over the internet
+cd src-tauri && cargo test --test scenarios -- --test-threads 6   # joins, refusals, reconnects (~75 s)
+cd src-tauri && cargo test --test resume_download                 # needs HEARTH_TEST_VIDEOS
 npm run tauri build                    # installer in src-tauri/target/release/bundle/nsis/
+cd src-tauri && cargo test --test update                          # the forced updater (~5 s)
+node scripts/release.mjs sign "notes"  # sign a release: release/latest.json + installer to upload
 ```
 
 - `HEARTH_DATA_DIR`: data folder (default `%APPDATA%/Hearth`). Use two different folders to run two copies on one PC.
@@ -49,6 +61,7 @@ npm run tauri build                    # installer in src-tauri/target/release/b
 ## Rules
 
 - Keep files LF (`.gitattributes` sets this). `core.autocrlf` is on for this machine.
+- Releases: the version lives in `tauri.conf.json`, `Cargo.toml` and `package.json`; bump all three. Sign with `scripts/release.mjs` (key in `~/.hearth/update-signing-key.pem`, never in the repo) and upload `release/latest.json` plus the installer to a GitHub release tagged `v<version>`. Publishing a release forces every user to update, so only do it when the owner asks.
 - ffmpeg isn't bundled. The app finds it next to the exe, on PATH, or in a winget install, and offers a one-click winget install. Only the host needs it.
 - Git: use git-flow branches. `main` is for stable versions, `develop` is the working branch, and each piece of work goes on a `feature/*` branch that's fast-forward merged into develop. Write commit messages in the owner's plain style, with no AI co-author lines. Push at most 8 commits a day; any extra stay local.
 

@@ -11,10 +11,26 @@ export type MovieInfo = {
   hasThumb: boolean;
 };
 
-/** A trusted partner, as last checked. */
+/** A remembered person, as last checked. */
 export type PartnerStatus = { id: string; name: string; online: boolean; hosting: boolean; busy: boolean };
 
+/** Someone in the room. */
+export type Member = { id: string; name: string; host: boolean; online: boolean; reconnecting: boolean; slot: number };
+export type Members = { members: Member[]; you: string; max: number };
+
 export type BufferStatus = { ahead: number; progress: number };
+
+/** The forced updater (src-tauri/src/update.rs). */
+export type UpdateStatus = {
+  phase: "checking" | "current" | "offline" | "available" | "downloading" | "paused" | "verifying" | "installing" | "failed";
+  current: string;
+  version: string | null;
+  notes: string;
+  downloaded: number;
+  total: number;
+  speed: number;
+  error: string | null;
+};
 
 export const api = {
   getProfile: () => invoke<string | null>("get_profile"),
@@ -24,23 +40,35 @@ export const api = {
   importMovie: (path: string) => invoke<MovieInfo>("library_import", { path }),
   ffmpegStatus: () => invoke<boolean>("ffmpeg_status"),
   ffmpegInstall: () => invoke<void>("ffmpeg_install"),
+  /** Opens a room and returns its invite. */
   hostStart: () => invoke<string>("host_start"),
-  hostAnswer: (accept: boolean, remember: boolean) => invoke<void>("host_answer", { accept, remember }),
-  join: (code: string) => invoke<{ hostName: string }>("join_session", { code }),
+  hostAnswer: (id: number, accept: boolean, remember: boolean) => invoke<void>("host_answer", { id, accept, remember }),
+  join: (invite: string) => invoke<{ hostName: string }>("join_session", { invite }),
   joinPartner: (id: string) => invoke<{ hostName: string }>("join_partner", { id }),
   partnersList: () => invoke<{ id: string; name: string; added: number }[]>("partners_list"),
   partnersStatus: () => invoke<PartnerStatus[]>("partners_status"),
   partnerForget: (id: string) => invoke<void>("partner_forget", { id }),
   leave: () => invoke<void>("leave_session"),
+  roomMembers: () => invoke<Members>("room_members"),
   remoteLibrary: () => invoke<MovieInfo[]>("remote_library"),
   download: (id: string) => invoke<void>("download_start", { id }),
   bufferStatus: (id: string, position: number) => invoke<BufferStatus>("buffer_status", { id, position }),
   sendSync: (data: unknown) => invoke<void>("send_sync", { data }),
   voiceSend: (frame: number[]) => invoke<void>("voice_send", { frame }),
+  updateStatus: () => invoke<UpdateStatus>("update_status"),
+  updateCheck: () => invoke<void>("update_check"),
+  updateDownload: () => invoke<void>("update_download"),
+  updatePause: () => invoke<void>("update_pause"),
+  updateCancel: () => invoke<void>("update_cancel"),
 };
 
 export function on<T>(event: string, cb: (payload: T) => void): Promise<UnlistenFn> {
   return listen<T>(event, (e) => cb(e.payload));
+}
+
+/** Errors that only mean "the user cancelled or started something else". */
+export function isCancelled(e: unknown): boolean {
+  return errText(e) === "Cancelled.";
 }
 
 export function errText(e: unknown): string {

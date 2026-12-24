@@ -1,9 +1,9 @@
-//! This install's permanent identity, and the partners it trusts.
+//! This install's permanent identity, and the friends and family it trusts.
 //!
 //! Every install has one ed25519 key (`identity.key`), so its iroh EndpointId never
 //! changes. QUIC/TLS proves that id on every connection, so "trusted" just means
 //! "this EndpointId was let in before and the host ticked Remember". A trusted
-//! partner can join without a code or an approval prompt, and the two apps can see
+//! friend or family member can join without a code or an approval prompt, and the two apps can see
 //! each other's online / hosting status.
 
 use std::{
@@ -52,7 +52,7 @@ impl Partners {
         self.list.lock().unwrap().iter().any(|p| p.id == id)
     }
 
-    /// Add a partner, or update their name if they changed it.
+    /// Add a person, or update their name if they changed it.
     pub fn remember(&self, id: &EndpointId, name: &str) {
         let id = id.to_string();
         let name: String = name.chars().take(32).collect();
@@ -69,7 +69,7 @@ impl Partners {
         self.save(&list);
     }
 
-    /// Update the stored name of a partner who is already trusted.
+    /// Update the stored name of someone who is already trusted.
     pub fn update_name(&self, id: &EndpointId, name: &str) {
         if self.is_trusted(id) {
             self.remember(id, name);

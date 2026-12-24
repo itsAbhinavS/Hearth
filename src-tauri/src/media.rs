@@ -1,6 +1,6 @@
 //! ffmpeg / ffprobe helpers.
 //!
-//! Every imported movie becomes an MP4 with H.264 video + AAC audio and the index
+//! Every imported video becomes an MP4 with H.264 video + AAC audio and the index
 //! (moov) at the front, so the player can start before the whole file exists.
 //! If the source already fits, we only remux (seconds). Otherwise we re-encode on the
 //! GPU when there is one (NVENC / QuickSync / AMF), else libx264.
@@ -60,7 +60,7 @@ fn tool(name: &str) -> PathBuf {
     find_tool(name).unwrap_or_else(|| PathBuf::from(name))
 }
 
-/// Movie import needs ffmpeg. Only the host imports, so the partner never needs it.
+/// Importing needs ffmpeg. Only the host imports, so guests never need it.
 pub fn ffmpeg_available() -> bool {
     find_tool("ffmpeg").is_some() && find_tool("ffprobe").is_some()
 }
@@ -213,7 +213,7 @@ pub async fn convert(src: &Path, out: &Path, progress: ProgressFn) -> Result<f64
         last_err = String::from_utf8_lossy(&output.stderr).trim().to_string();
         tracing::warn!("ffmpeg with {enc} failed: {last_err}");
     }
-    bail!("Couldn't convert this movie: {}", last_err.lines().last().unwrap_or("ffmpeg failed"))
+    bail!("Couldn't convert this video: {}", last_err.lines().last().unwrap_or("ffmpeg failed"))
 }
 
 pub async fn thumbnail(movie: &Path, out: &Path, duration: f64) -> Result<()> {

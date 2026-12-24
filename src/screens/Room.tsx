@@ -1,26 +1,34 @@
 import { useRef, useState } from "react";
-import type { MovieInfo } from "../api";
+import type { Member, MovieInfo } from "../api";
 import Logo from "../components/Logo";
 import MovieCard from "../components/MovieCard";
 import ImportZone from "../components/ImportZone";
 import VoiceButton from "../components/VoiceButton";
+import People from "../components/People";
 import OverlayScrollbar from "../components/OverlayScrollbar";
-import { SignOut } from "../icons";
+import { Check, Copy, SignOut } from "../icons";
 import type { VoiceController } from "../voice";
 
 export type Session = {
   role: "host" | "guest";
-  code?: string;
+  /** The room's invite (host only). */
+  invite?: string;
   hostName: string;
-  guestName: string | null;
-  partnerOnline: boolean;
+  /** Everyone in the room, the host first. */
+  members: Member[];
+  /** This device's id, to find yourself in `members`. */
+  you: string;
+  /** Most people a room can hold, the host included. */
+  max: number;
+  /** Guest: our connection to the host dropped and is being re-established. */
+  reconnecting?: boolean;
 };
 
 type Props = {
   me: string;
   session: Session;
   voice: VoiceController | null;
-  /** Remembered partners, who can join without the code. */
+  /** Remembered people, who can join without an invite. */
   partnerNames: string[];
   base: string;
   movies: MovieInfo[];
@@ -29,20 +37,9 @@ type Props = {
   onLeave: () => void;
 };
 
-function Person({ name, role, online, color }: { name: string; role: string; online: boolean; color?: string }) {
-  return (
-    <span className="person">
-      <span className={`avatar ${color ?? ""}`}>
-        {name.charAt(0).toUpperCase()}
-        <span className={`dot ${online ? "on" : ""}`} />
-      </span>
-      <span>
-        {name}
-        <br />
-        <span className="role">{role}</span>
-      </span>
-    </span>
-  );
+/** "Meera", "Meera and Riya", "Meera, Riya and Kabir" */
+export function listNames(names: string[]) {
+  return names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
 
 export default function Room({ me, session, voice, partnerNames, base, movies, onPick, onImported, onLeave }: Props) {
@@ -51,12 +48,33 @@ export default function Room({ me, session, voice, partnerNames, base, movies, o
   const page = useRef<HTMLDivElement>(null);
   const isHost = session.role === "host";
   const hero = movies.find((m) => m.hasThumb);
+  const guests = session.members.filter((m) => !m.host);
+  const others = session.members.filter((m) => m.id !== session.you);
+  const full = session.members.length >= session.max;
+  const free = Math.max(0, session.max - Math.max(1, session.members.length));
 
   function copy() {
-    if (!session.code) return;
-    navigator.clipboard.writeText(session.code);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
+    if (!session.invite) return;
+    navigator.clipboard
+      .writeText(session.invite)
+      .then(() => {
+        setCopied(true);
+        setTimeout(() => setCopied(false), 1800);
+      })
+      .catch(() => {});
+  }
+
+  let line: string;
+  if (!isHost) {
+    line = "Pick a video. It plays while it downloads, and stays on your computer for next time.";
+  } else if (guests.length) {
+    const here = listNames(guests.map((g) => g.name));
+    line = `${here} ${guests.length === 1 ? "is" : "are"} here and can see your library. Pick something to watch together.`;
+    if (full) line += ` The room is full (${session.max} people).`;
+  } else if (partnerNames.length) {
+    line = `${listNames(partnerNames)} can join straight from their Home screen. For anyone else, copy the invite and send it to them.`;
+  } else {
+    line = "Copy the invite and send it to whoever you're watching with.";
   }
 
   return (
@@ -65,29 +83,22 @@ export default function Room({ me, session, voice, partnerNames, base, movies, o
       <header className={`topbar ${scrolled ? "solid" : ""}`} data-tauri-drag-region>
         <div className="topbar-left" data-tauri-drag-region>
           <Logo />
-          {isHost && session.code && (
-            <span className="code-chip" onClick={copy} style={{ cursor: "pointer" }} title="Click to copy">
-              Room code <b>{session.code}</b> {copied ? "Copied" : ""}
-            </span>
+          {isHost && session.invite && !full && (
+            <button className="code-chip" onClick={copy} title="Copy the invite to send it">
+              {copied ? <Check /> : <Copy />} {copied ? "Invite copied" : "Copy invite"}
+            </button>
           )}
         </div>
         <div className="topbar-right" data-tauri-drag-region>
-          <Person name={session.hostName} role={isHost ? "Host · you" : "Host"} online={isHost || session.partnerOnline} />
-          {session.guestName ? (
-            <Person
-              name={session.guestName}
-              role={isHost ? "Partner" : "You"}
-              online={isHost ? session.partnerOnline : true}
-              color="blue"
-            />
+          {session.reconnecting && <span className="muted reconnecting">Reconnecting…</span>}
+          {session.members.length > 1 ? (
+            <People members={session.members} you={session.you} voice={voice} max={session.max} />
           ) : (
             <span className="muted" style={{ fontSize: 13 }}>
-              Waiting for your partner…
+              {isHost ? "Waiting for someone to join…" : "Connecting…"}
             </span>
           )}
-          {voice && (session.partnerOnline || !isHost) && (
-            <VoiceButton voice={voice} partnerName={isHost ? session.guestName : session.hostName} />
-          )}
+          {voice && others.some((m) => m.online) && <VoiceButton voice={voice} />}
           <button className="btn ghost small" onClick={onLeave}>
             <SignOut /> {isHost ? "End room" : "Leave"}
           </button>
@@ -100,30 +111,35 @@ export default function Room({ me, session, voice, partnerNames, base, movies, o
       >
         <div className="hero-shade" />
         <div className="hero-content">
-          <h1 style={{ fontSize: 44 }}>
-            {isHost ? `Hi ${me}, your room is open.` : `You're in ${session.hostName}'s room.`}
-          </h1>
-          <p>
-            {isHost
-              ? session.guestName
-                ? `${session.guestName} can see your movies. Pick one to watch together.`
-                : partnerNames.length
-                  ? `${partnerNames.join(" or ")} can join straight from their Home screen. For anyone else, send the code ${session.code}.`
-                  : `Send the code ${session.code} to your partner.`
-              : "Pick a movie. It plays while it downloads, and stays on your computer for next time."}
-          </p>
+          <h1 style={{ fontSize: 44 }}>{isHost ? `Hi ${me}, your room is open.` : `You're in ${session.hostName}'s room.`}</h1>
+          <p>{line}</p>
+          {isHost && session.invite && !full && (
+            <>
+              <div className="invite-box">
+                <code title={session.invite}>{session.invite}</code>
+                <button className="btn red small" onClick={copy}>
+                  {copied ? <Check /> : <Copy />} {copied ? "Copied" : "Copy invite"}
+                </button>
+              </div>
+              {guests.length > 0 && (
+                <p className="invite-room-left">
+                  Room for {free} more. Anyone with the invite can ask to join.
+                </p>
+              )}
+            </>
+          )}
         </div>
       </section>
 
       <div className="rows">
-        <h2 className="row-title">{isHost ? "Our movies" : `${session.hostName}'s movies`}</h2>
+        <h2 className="row-title">{isHost ? "Our library" : `${session.hostName}'s library`}</h2>
         <div className="row">
           {isHost && <ImportZone onImported={onImported} />}
           {movies.map((m) => (
             <MovieCard key={m.id} movie={m} base={base} onClick={() => onPick(m)} />
           ))}
         </div>
-        {!isHost && movies.length === 0 && <p className="empty">{session.hostName} hasn't added any movies yet.</p>}
+        {!isHost && movies.length === 0 && <p className="empty">{session.hostName} hasn't added any videos yet.</p>}
       </div>
     </div>
   );

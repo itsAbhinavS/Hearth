@@ -27,7 +27,7 @@ async fn import_makes_a_streamable_copy() {
     }
     assert_eq!(lib.list().len(), videos.split(';').count());
 
-    // A fresh Library sees the same movies after a restart.
+    // A fresh Library sees the same videos after a restart.
     let reopened = Library::open(&dir).unwrap();
     assert_eq!(reopened.list().len(), videos.split(';').count());
     std::fs::remove_dir_all(&dir).ok();

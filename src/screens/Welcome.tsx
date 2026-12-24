@@ -32,7 +32,7 @@ export default function Welcome({ onDone }: { onDone: (name: string) => Promise<
             <Logo size={56} />
           </h1>
           <p className="lede">
-            Watch movies <em className="hl">in perfect sync</em> with <em className="hl">live voice chat</em>, straight
+            Watch anything <em className="hl">in perfect sync</em> with <em className="hl">live voice chat</em>, straight
             from your own PC with <em className="hl">no servers</em>. Made for{" "}
             <em className="hl warm">friends and family</em>.
           </p>

@@ -1,13 +1,13 @@
-//! The movie library.
+//! The video library.
 //!
-//! Every movie lives in its own folder under `<data>/library/<id>/`:
+//! Every video lives in its own folder under `<data>/library/<id>/`:
 //!   movie.mp4      the streaming-ready copy (the user's original is never touched)
 //!   manifest.json  id, title, size, duration and the BLAKE3 hash of every 1 MiB chunk
 //!   thumb.jpg      poster frame
 //!   have.bin       only while partly downloaded: one byte per chunk (1 = have it)
 //!
-//! The movie ID is the BLAKE3 hash of movie.mp4, so the same file has the same ID
-//! on every machine. That is how a partner who already downloaded a movie skips it.
+//! The video ID is the BLAKE3 hash of movie.mp4, so the same file has the same ID
+//! on every machine. That is how someone who already downloaded a video skips it.
 
 use std::{
     collections::{HashMap, HashSet},
@@ -57,7 +57,7 @@ impl Manifest {
             bail!("manifest chunk list doesn't match the file size");
         }
         if blake3::Hash::from_hex(&self.id).is_err() {
-            bail!("bad movie id");
+            bail!("bad video id");
         }
         Ok(())
     }
@@ -72,7 +72,7 @@ impl Manifest {
     }
 }
 
-/// What the host shares about a movie before anyone downloads it.
+/// What the host shares about a video before anyone downloads it.
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct MovieSummary {
@@ -183,7 +183,7 @@ impl Library {
         self.entries.lock().unwrap().get(id).map(|e| e.info())
     }
 
-    /// Complete movies only: that's what a host offers to the partner.
+    /// Complete videos only: that's what a host offers to the guest.
     pub fn shareable(&self) -> Vec<MovieSummary> {
         let entries = self.entries.lock().unwrap();
         let mut out: Vec<_> = entries
@@ -215,7 +215,7 @@ impl Library {
             .is_some_and(|e| e.have.get(index as usize).copied().unwrap_or(false))
     }
 
-    /// Seconds of movie that are downloaded without gaps from `position` onwards.
+    /// Seconds of video that are downloaded without gaps from `position` onwards.
     pub fn downloaded_ahead(&self, id: &str, position: f64) -> Option<(f64, f64)> {
         let entries = self.entries.lock().unwrap();
         let e = entries.get(id)?;
@@ -253,7 +253,7 @@ impl Library {
         Some((start, count))
     }
 
-    /// Start a partial copy of a movie that will be downloaded from the host.
+    /// Start a partial copy of a video that will be downloaded from the host.
     pub fn create_partial(&self, manifest: Manifest) -> Result<()> {
         manifest.validate()?;
         if self.has(&manifest.id) {
@@ -289,11 +289,11 @@ impl Library {
         Ok(())
     }
 
-    /// Verify and store one downloaded chunk. Returns true when the movie became complete.
+    /// Verify and store one downloaded chunk. Returns true when the video became complete.
     pub fn write_chunk(&self, id: &str, index: u32, data: &[u8]) -> Result<bool> {
         let (expected, offset, len) = {
             let entries = self.entries.lock().unwrap();
-            let e = entries.get(id).context("unknown movie")?;
+            let e = entries.get(id).context("unknown video")?;
             if e.have.get(index as usize).copied().unwrap_or(true) {
                 return Ok(false);
             }
@@ -312,7 +312,7 @@ impl Library {
 
         let (complete, have_bytes) = {
             let mut entries = self.entries.lock().unwrap();
-            let e = entries.get_mut(id).context("unknown movie")?;
+            let e = entries.get_mut(id).context("unknown video")?;
             if !e.have[index as usize] {
                 e.have[index as usize] = true;
                 e.have_count += 1;
@@ -330,7 +330,7 @@ impl Library {
     }
 
     pub fn read_chunk(&self, id: &str, index: u32) -> Result<Vec<u8>> {
-        let m = self.manifest(id).context("unknown movie")?;
+        let m = self.manifest(id).context("unknown video")?;
         if index >= m.chunk_count() {
             bail!("chunk out of range");
         }
@@ -345,7 +345,7 @@ impl Library {
         Ok(buf)
     }
 
-    /// Copy a movie into the library, converting it to a streaming-friendly MP4.
+    /// Copy a video into the library, converting it to a streaming-friendly MP4.
     pub async fn import(self: &Arc<Self>, src: PathBuf, progress: ProgressFn) -> Result<MovieInfo> {
         let title = src
             .file_stem()
@@ -363,7 +363,7 @@ impl Library {
         progress("Preparing", 0.0);
         let duration = media::convert(src, &out, progress.clone()).await?;
 
-        progress("Creating movie ID", 0.0);
+        progress("Creating video ID", 0.0);
         let (id, chunks, size) = {
             let out = out.clone();
             let progress = progress.clone();
@@ -374,7 +374,7 @@ impl Library {
             if existing.status == "ready" {
                 return Ok(existing);
             }
-            // A half-downloaded copy of the same movie: replace it with this complete one.
+            // A half-downloaded copy of the same video: replace it with this complete one.
             self.entries.lock().unwrap().remove(&id);
             let _ = fs::remove_dir_all(self.dir(&id));
         }
@@ -392,7 +392,7 @@ impl Library {
             added_at: SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs(),
         };
         fs::write(work.join("manifest.json"), serde_json::to_vec_pretty(&manifest)?)?;
-        fs::rename(work, self.dir(&id)).context("moving the movie into the library")?;
+        fs::rename(work, self.dir(&id)).context("moving the video into the library")?;
 
         let n = manifest.chunk_count() as usize;
         let entry = Entry {
@@ -437,7 +437,7 @@ fn load_entry(dir: &Path) -> Result<Entry> {
     })
 }
 
-/// BLAKE3 of the whole file (the movie ID) plus the hash of every chunk.
+/// BLAKE3 of the whole file (the video ID) plus the hash of every chunk.
 fn hash_file(path: &Path, progress: &ProgressFn) -> Result<(String, Vec<String>, u64)> {
     let mut f = File::open(path)?;
     let size = f.metadata()?.len();
@@ -461,7 +461,7 @@ fn hash_file(path: &Path, progress: &ProgressFn) -> Result<(String, Vec<String>,
         chunks.push(blake3::hash(&buf[..filled]).to_hex().to_string());
         done += filled as u64;
         if chunks.len() % 64 == 0 {
-            progress("Creating movie ID", done as f64 / size.max(1) as f64);
+            progress("Creating video ID", done as f64 / size.max(1) as f64);
         }
         if filled < buf.len() {
             break;

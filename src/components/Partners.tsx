@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { PartnerStatus } from "../api";
 import { SignIn, Trash } from "../icons";
 
-/** A trusted partner plus whether we've heard back from them yet. */
+/** A remembered person plus whether we've heard back from them yet. */
 export type PartnerView = PartnerStatus & { checked: boolean };
 
 export function canJoin(p: PartnerView) {
@@ -16,7 +16,7 @@ function statusText(p: PartnerView) {
   return p.busy ? "In someone's room" : "Online";
 }
 
-/** Remembered partners on the Home screen: live status and one-click join. */
+/** Remembered friends and family on the Home screen: live status and one-click join. */
 export default function Partners({
   partners,
   onJoin,
@@ -66,7 +66,7 @@ function PartnerCard({ p, onJoin, onForget }: { p: PartnerView; onJoin: (p: Part
               <SignIn /> Join
             </button>
           )}
-          <button className="icon-btn forget" title={`Forget ${p.name}. They'll need a code again.`} onClick={() => setConfirm(true)}>
+          <button className="icon-btn forget" title={`Forget ${p.name}. They'll need an invite again.`} onClick={() => setConfirm(true)}>
             <Trash />
           </button>
         </>

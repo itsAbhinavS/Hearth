@@ -10,6 +10,8 @@ export {
   ArrowLeft,
   ArrowRight,
   Broadcast,
+  Check,
+  Copy,
   CornersIn,
   CornersOut,
   DownloadSimple,
@@ -26,5 +28,6 @@ export {
   SpeakerLow,
   SpeakerX,
   Trash,
+  X,
   XCircle,
 } from "@phosphor-icons/react";

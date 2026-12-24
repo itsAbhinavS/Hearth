@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { api, MovieInfo } from "../api";
-import { Model, SyncController } from "../sync";
+import { api, Member, MovieInfo } from "../api";
+import { Model, OWN_LINK, SyncController } from "../sync";
 import type { VoiceController } from "../voice";
 import VoiceButton from "../components/VoiceButton";
+import People from "../components/People";
 import {
   ArrowClockwise,
   ArrowCounterClockwise,
@@ -21,8 +22,9 @@ type Props = {
   base: string;
   ctrl: SyncController;
   voice: VoiceController | null;
-  partnerName: string | null;
-  partnerOnline: boolean;
+  /** Everyone in the room, the host first. */
+  members: Member[];
+  you: string;
   hostName: string;
   onClose: () => void;
 };
@@ -36,7 +38,7 @@ function fmt(t: number) {
   return (h ? `${h}:` : "") + `${mm}:${String(s).padStart(2, "0")}`;
 }
 
-export default function Player({ movie, base, ctrl, voice, partnerName, partnerOnline, hostName, onClose }: Props) {
+export default function Player({ movie, base, ctrl, voice, members, you, hostName, onClose }: Props) {
   const video = useRef<HTMLVideoElement>(null);
   const [model, setModel] = useState<Model>(ctrl.model);
   const [time, setTime] = useState(0);
@@ -184,17 +186,28 @@ export default function Player({ movie, base, ctrl, voice, partnerName, partnerO
   const shown = isMine ? (running ? time : ctrl.target()) : 0;
   const pct = Math.floor((model.waitPct || 0) * 100);
 
+  // Is the room waiting for me? (The host is "" in waitId; a guest is their device id.)
+  const waitingForMe = ctrl.role === "host" ? model.waitId === "" : model.waitId === you || model.waitId === OWN_LINK;
   let wait: { msg: string; sub: string; pct?: number; solo?: boolean } | null = null;
   if (!isMine) {
-    wait = { msg: "Opening the movie…", sub: "" };
+    wait = { msg: "Opening the video…", sub: "" };
   } else if (model.waiting && model.waitReason === "loading") {
     wait =
-      model.waitName === ctrl.me
-        ? { msg: `Loading from ${hostName}'s device…`, sub: "Please wait, you'll both start together.", pct }
-        : { msg: `${model.waitName} is still loading…`, sub: "Please wait patiently, it'll start for both of you.", pct };
-  } else if (model.waiting && model.waitReason === "absent" && model.waitName !== ctrl.me) {
+      waitingForMe
+        ? { msg: `Loading from ${hostName}'s device…`, sub: "Please wait, everyone starts together.", pct }
+        : { msg: `${model.waitName} is still loading…`, sub: "Please wait patiently, it'll start for everyone.", pct };
+  } else if (model.waiting && model.waitReason === "reconnecting") {
+    wait =
+      waitingForMe
+        ? { msg: "Reconnecting…", sub: "The connection dropped. Getting you back in, then everyone carries on." }
+        : {
+            msg: `${model.waitName}'s connection dropped`,
+            sub: "Waiting for them to come back. It usually takes a few seconds.",
+            solo: ctrl.role === "host",
+          };
+  } else if (model.waiting && model.waitReason === "absent" && !waitingForMe) {
     wait = {
-      msg: `Waiting for ${model.waitName} to open the movie…`,
+      msg: `Waiting for ${model.waitName} to open the video…`,
       sub: `${model.waitName} will get a "Watch together?" prompt.`,
       solo: ctrl.role === "host",
     };
@@ -260,13 +273,16 @@ export default function Player({ movie, base, ctrl, voice, partnerName, partnerO
         <div className="title" data-tauri-drag-region>
           {movie.title}
         </div>
-        {voice && partnerName && partnerOnline ? (
-          <VoiceButton voice={voice} partnerName={partnerName} />
-        ) : partnerName && (
-          <span className="partner-pill">
-            <span className={`d ${partnerOnline ? "on" : ""}`} />
-            {partnerName} {partnerOnline ? "" : "(offline)"}
-          </span>
+        {members.length > 1 && (
+          <div className="player-people">
+            <People members={members} you={you} voice={voice} />
+            {voice && members.some((m) => m.id !== you && m.online) && (
+              <>
+                <span className="panel-divider" />
+                <VoiceButton voice={voice} />
+              </>
+            )}
+          </div>
         )}
       </div>
 
