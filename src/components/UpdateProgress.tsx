@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, on, UpdateStatus } from "../api";
+import { native, onUpdate, UpdateStatus } from "../server/native";
 import { ArrowClockwise } from "../icons";
 
 /** The updater's state, kept current. Checks again as soon as Windows says we're back online. */
@@ -7,9 +7,9 @@ export function useUpdate(): UpdateStatus | null {
   const [status, setStatus] = useState<UpdateStatus | null>(null);
   useEffect(() => {
     let alive = true;
-    api.updateStatus().then((s) => alive && setStatus(s));
-    const sub = on<UpdateStatus>("update", setStatus);
-    const online = () => api.updateCheck();
+    native.updateStatus().then((s) => alive && s && setStatus(s));
+    const sub = onUpdate(setStatus);
+    const online = () => native.updateCheck();
     window.addEventListener("online", online);
     return () => {
       alive = false;
@@ -53,7 +53,7 @@ export default function UpdateProgress({ status }: { status: UpdateStatus | null
     line = "Checking the download…";
   } else if (phase === "ready") {
     title = `Hearth ${version} is ready`;
-    line = "It installs as soon as you leave the room.";
+    line = "It installs once nobody is connected.";
   } else if (phase === "installing") {
     title = `Installing Hearth ${version}`;
     line = "Hearth opens again by itself in a moment.";

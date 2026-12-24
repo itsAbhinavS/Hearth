@@ -1,7 +1,7 @@
 [package]
 name = "hearth"
 version = "0.2.0"
-description = "Watch movies together, peer to peer"
+description = "Hearth Server: watch videos together with friends and family"
 authors = ["Abhinav Satheesh"]
 edition = "2021"
 
@@ -14,18 +14,13 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = [] }
-tauri-plugin-dialog = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["full"] }
 anyhow = "1"
-blake3 = "1"
-bytes = "1"
-iroh = "1"
 data-encoding = "2"
-axum = "0.8"
+ed25519-dalek = "2"
 futures-util = "0.3"
-rand = "0.9"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "stream"] }
@@ -42,8 +37,7 @@ lto = true
 codegen-units = 1
 strip = true
 
-# Lets Hearth's own window allow the microphone itself (src-tauri/src/lib.rs), so
-# WebView2's permission prompt can't end up off-screen or behind the player.
-[target.'cfg(windows)'.dependencies]
-webview2-com = "0.39"
-windows-core = "0.62"
+[dev-dependencies]
+# tests/update.rs: a local release server, and fresh signing keys.
+axum = "0.8"
+rand = "0.9"

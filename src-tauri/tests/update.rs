@@ -23,7 +23,11 @@ use axum::{
     Router,
 };
 use hearth_lib::update::{signed_message, Config, Install, Manifest, Phase, Updater};
-use iroh::SecretKey;
+use ed25519_dalek::{Signer, SigningKey as SecretKey};
+
+fn new_key() -> SecretKey {
+    SecretKey::from_bytes(&rand::random())
+}
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
@@ -168,7 +172,7 @@ async fn rig_with(test: &str, server: Arc<Server>, addr: SocketAddr, manifest_ve
 }
 
 async fn rig_tweaked(test: &str, server: Arc<Server>, addr: SocketAddr, manifest_version: Option<&str>, tweak: impl FnOnce(&mut Config)) -> Rig {
-    let key = SecretKey::generate();
+    let key = new_key();
     if let Some(v) = manifest_version {
         *server.manifest.lock().unwrap() = Some(sign(&key, v, format!("http://{addr}/go"), &server.file));
     }
@@ -181,7 +185,7 @@ async fn rig_tweaked(test: &str, server: Arc<Server>, addr: SocketAddr, manifest
     });
     let mut cfg = Config::new(semver::Version::parse("0.2.0").unwrap(), dir.join("updates"), install);
     cfg.manifest_url = format!("http://{addr}/latest.json");
-    cfg.public_key = key.public();
+    cfg.public_key = key.verifying_key();
     tweak(&mut cfg);
     let events = Arc::new(Mutex::new(vec![]));
     let e2 = events.clone();
@@ -241,7 +245,7 @@ async fn same_or_older_versions_are_ignored() {
 #[tokio::test]
 async fn forged_or_altered_manifests_are_refused() {
     let r = rig("forged", None).await;
-    let other = SecretKey::generate();
+    let other = new_key();
     let url = format!("http://{}/go", r.addr);
     // Signed by someone else.
     *r.server.manifest.lock().unwrap() = Some(sign(&other, "9.9.9", url.clone(), &r.server.file));
@@ -432,7 +436,7 @@ async fn a_part_file_from_last_time_is_picked_up() {
     std::fs::write(updates.join("Hearth_0.3.0_x64-setup.exe.part"), &server.file[..1_000_000]).unwrap();
     std::fs::write(updates.join("Hearth_0.1.0_x64-setup.exe"), b"old").unwrap();
     std::fs::write(updates.join("Hearth_0.2.0_x64-setup.exe"), b"this one").unwrap();
-    let key = SecretKey::generate();
+    let key = new_key();
     *server.manifest.lock().unwrap() = Some(sign(&key, "0.3.0", format!("http://{addr}/setup.exe"), &server.file));
     let installed = Arc::new(Mutex::new(None));
     let i2 = installed.clone();
@@ -445,7 +449,7 @@ async fn a_part_file_from_last_time_is_picked_up() {
         }),
     );
     cfg.manifest_url = format!("http://{addr}/latest.json");
-    cfg.public_key = key.public();
+    cfg.public_key = key.verifying_key();
     let up = Updater::new(cfg, Arc::new(|_, _| {})).unwrap();
     assert!(!updates.join("Hearth_0.1.0_x64-setup.exe").exists(), "old installers are cleaned up");
     assert!(!updates.join("Hearth_0.2.0_x64-setup.exe").exists());

@@ -14,7 +14,7 @@
 //! progress bar in the corner of the app; nobody has to accept anything. The
 //! download resumes with HTTP ranges: a dropped connection pauses and picks up again
 //! by itself. The finished file must match the signed size and hash, then waits
-//! (`Phase::Ready`) while the person is in a room (`Config::busy`), so nobody is cut
+//! (`Phase::Ready`) while someone is connected to the server (`Config::busy`), so nobody is cut
 //! off mid-video. Then the installer (Tauri's NSIS, `/P /R`: progress only, start
 //! Hearth again after) runs.
 
@@ -29,7 +29,7 @@ use std::{
 
 use anyhow::{anyhow, bail, Context, Result};
 use futures_util::StreamExt;
-use iroh::{PublicKey, Signature};
+use ed25519_dalek::{Signature, VerifyingKey as PublicKey};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -74,7 +74,7 @@ impl Manifest {
             .context("signature isn't hex")?;
         let raw: [u8; 64] = raw.try_into().map_err(|_| anyhow!("signature is the wrong length"))?;
         let msg = signed_message(&self.version, self.size, &self.sha256, &self.notes);
-        key.verify(&msg, &Signature::from_bytes(&raw))
+        key.verify_strict(&msg, &Signature::from_bytes(&raw))
             .map_err(|_| anyhow!("signature doesn't match"))
     }
 }
@@ -100,7 +100,7 @@ pub enum Phase {
     /// Stopped by the user, or by a dropped connection (`error` is set then).
     Paused,
     Verifying,
-    /// Downloaded and checked; installs as soon as the person isn't in a room.
+    /// Downloaded and checked; installs as soon as nobody is connected.
     Ready,
     Installing,
     /// The download was damaged or the installer wouldn't start.
@@ -123,7 +123,7 @@ pub struct Status {
 /// Runs the downloaded installer. The app sets this to start it and quit.
 pub type Install = Arc<dyn Fn(&Path) -> Result<()> + Send + Sync>;
 
-/// True while installing now would cut someone off (they're in a room).
+/// True while installing now would cut someone off (someone is connected).
 pub type Busy = Arc<dyn Fn() -> bool + Send + Sync>;
 
 /// How often a finished download looks again whether it can install yet.
@@ -600,9 +600,9 @@ impl Updater {
             });
             return;
         }
-        // Never cut anyone off: wait until the person is out of every room.
+        // Never cut anyone off: wait until nobody is connected.
         if (self.cfg.busy)() {
-            tracing::info!("Hearth {} is ready; installs once nobody is in a room", m.version);
+            tracing::info!("Hearth {} is ready; installs once nobody is connected", m.version);
             self.set(|i| i.status.phase = Phase::Ready);
             while (self.cfg.busy)() {
                 tokio::time::sleep(BUSY_POLL).await;
@@ -622,7 +622,11 @@ impl Updater {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use iroh::SecretKey;
+    use ed25519_dalek::{Signer, SigningKey as SecretKey};
+
+    fn new_key() -> SecretKey {
+        SecretKey::from_bytes(&rand::random())
+    }
 
     fn signed(key: &SecretKey, version: &str) -> Manifest {
         let mut m = Manifest {
@@ -640,9 +644,9 @@ mod tests {
 
     #[test]
     fn signatures() {
-        let key = SecretKey::generate();
+        let key = new_key();
         let good = signed(&key, "0.3.0");
-        good.verify(&key.public()).unwrap();
+        good.verify(&key.verifying_key()).unwrap();
 
         // Anything changed after signing is refused.
         for f in [
@@ -655,10 +659,10 @@ mod tests {
         ] {
             let mut bad = good.clone();
             f(&mut bad);
-            assert!(bad.verify(&key.public()).is_err());
+            assert!(bad.verify(&key.verifying_key()).is_err());
         }
         // Signed by someone else.
-        assert!(good.verify(&SecretKey::generate().public()).is_err());
+        assert!(good.verify(&new_key().verifying_key()).is_err());
     }
 
     #[test]

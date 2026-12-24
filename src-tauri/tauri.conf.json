@@ -13,15 +13,16 @@
     "windows": [
       {
         "label": "main",
-        "title": "Hearth",
-        "width": 1280,
-        "height": 800,
-        "minWidth": 960,
-        "minHeight": 600,
+        "title": "Hearth Server",
+        "width": 540,
+        "height": 640,
+        "minWidth": 420,
+        "minHeight": 520,
         "backgroundColor": "#141414",
-        "dragDropEnabled": true,
+        "dragDropEnabled": false,
         "decorations": false,
-        "shadow": true
+        "shadow": true,
+        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,WebRtcHideLocalIpsWithMdns --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows"
       }
     ],
     "security": {
@@ -36,8 +37,8 @@
     "publisher": "Abhinav Satheesh",
     "copyright": "Copyright (c) 2026 Abhinav Satheesh",
     "category": "Entertainment",
-    "shortDescription": "Watch videos together, peer to peer",
-    "longDescription": "Host videos from your own computer and watch them in sync with friends and family, with voice chat. No server in between.",
+    "shortDescription": "Hearth Server: watch videos together with friends and family",
+    "longDescription": "The server for Hearth web. Start it, share the token, and friends and family watch videos in sync from their browsers, with voice chat. Videos stay on the computers of whoever added them.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

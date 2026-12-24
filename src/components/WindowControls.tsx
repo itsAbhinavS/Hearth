@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { native } from "../server/native";
 
-const win = getCurrentWindow();
+/** The app's own window; none when the screen is opened in a browser tab. */
+const win = native.inApp ? getCurrentWindow() : null;
 
 /* Windows' own caption glyphs: 10 px, 1 px lines. Drawn here rather than taken from
    Phosphor, whose fill weight has no hairline versions of these. */
@@ -38,6 +40,7 @@ export default function WindowControls() {
   const [focused, setFocused] = useState(true);
 
   useEffect(() => {
+    if (!win) return;
     win.isMaximized().then(setMaximized);
     const resized = win.onResized(() => win.isMaximized().then(setMaximized));
     // Like Windows, the glyphs dim while another window is in front.
@@ -48,6 +51,7 @@ export default function WindowControls() {
     };
   }, []);
 
+  if (!win) return null;
   return (
     <div className={`window-controls ${focused ? "" : "blurred"}`}>
       <button className="wc" onClick={() => win.minimize()} title="Minimize" aria-label="Minimize">
