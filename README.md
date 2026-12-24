@@ -10,6 +10,10 @@ Hearth is a desktop app for friends and family in different places to watch a vi
 
 The installer isn't code-signed yet, so Windows may say "Windows protected your PC". Click **More info**, then **Run anyway**. Everyone in a room needs the same version, and Hearth keeps itself up to date after that.
 
+### Web version (preview)
+
+**[Open Hearth in your browser](https://itsabhinavs.github.io/Hearth/)**. It has the same look, the intro, your name and avatar (kept in the browser) and the library, and works on phones, tablets and computers. Hosting, joining and adding videos are switched off on the web for now; use the Windows app for those.
+
 ## Screenshots
 
 ![Home screen with the library and a remembered friend online](docs/screenshots/home.jpg)
@@ -178,6 +182,15 @@ Requirements: Node 20+, Rust (stable, MSVC), Visual Studio C++ build tools, WebV
 npm install
 npm run tauri dev
 ```
+
+Build the web version (to `dist-web/`, served from `/Hearth/`), and try it at http://localhost:4173/Hearth/:
+
+```
+npm run build:web
+npm run preview:web
+```
+
+Pushing to `main` publishes it on GitHub Pages (`.github/workflows/web.yml`).
 
 Build the installer:
 

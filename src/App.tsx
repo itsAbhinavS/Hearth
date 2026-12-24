@@ -13,6 +13,7 @@ import { VoiceController } from "./voice";
 import { Play, SignIn } from "./icons";
 import UpdateProgress, { useUpdate } from "./components/UpdateProgress";
 import ProfilePanel from "./components/ProfilePanel";
+import { WEB } from "./platform";
 
 /** How often the Home screen checks on remembered people. */
 const PARTNER_CHECK_MS = 15000;
@@ -348,20 +349,20 @@ export default function App() {
     return (
       <>
         <div className="splash" data-tauri-drag-region />
-        <WindowControls />
+        {!WEB && <WindowControls />}
       </>
     );
   if (screen === "welcome")
     return (
       <>
         <Welcome onDone={saveName} />
-        <WindowControls />
+        {!WEB && <WindowControls />}
       </>
     );
 
   return (
     <>
-      {screen === "room" && session ? (
+      {!WEB && screen === "room" && session ? (
         <Room
           me={name}
           session={session}
@@ -401,7 +402,7 @@ export default function App() {
         />
       )}
 
-      {modal === "hosting" && (
+      {!WEB && modal === "hosting" && (
         <HostingModal
           onReady={hosted}
           onCancel={() => {
@@ -410,7 +411,7 @@ export default function App() {
           }}
         />
       )}
-      {modal === "join" && <JoinModal onJoined={joined} onCancel={() => setModal(null)} />}
+      {!WEB && modal === "join" && <JoinModal onJoined={joined} onCancel={() => setModal(null)} />}
       {partnerJoin && <PartnerJoinModal partner={partnerJoin} onJoined={joined} onCancel={() => setPartnerJoin(null)} />}
       {joinRequests[0] && (
         <JoinRequestModal
@@ -503,8 +504,8 @@ export default function App() {
       )}
       {profileOpen && <ProfilePanel name={name} avatar={avatar} onSave={saveProfile} onClose={() => setProfileOpen(false)} />}
       {/* Out of the way while a video plays; the download carries on regardless. */}
-      {!playing && <UpdateProgress status={update} />}
-      <WindowControls />
+      {!WEB && !playing && <UpdateProgress status={update} />}
+      {!WEB && <WindowControls />}
     </>
   );
 }

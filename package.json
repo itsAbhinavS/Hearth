@@ -8,7 +8,9 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "tauri": "tauri",
-    "test": "vitest run"
+    "test": "vitest run",
+    "build:web": "tsc && vite build --mode web",
+    "preview:web": "vite preview --mode web"
   },
   "dependencies": {
     "@dicebear/core": "^11.2.1",

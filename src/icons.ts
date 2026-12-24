@@ -15,6 +15,7 @@ export {
   DownloadSimple,
   FilmStrip,
   IconContext,
+  LockSimple,
   Microphone,
   MicrophoneSlash,
   Pause,
@@ -29,5 +30,6 @@ export {
   Trash,
   UploadSimple,
   Users,
+  WindowsLogo,
   X,
 } from "@phosphor-icons/react";

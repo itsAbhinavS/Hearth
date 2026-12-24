@@ -1813,3 +1813,152 @@ span.clip {
 .room-cluster .people-pop {
   top: calc(100% + 20px);
 }
+
+/* ---------- web version (GitHub Pages; html.web, set in main.tsx) ----------
+   The browser draws its own window, so there are no window buttons to keep room for,
+   and the page has to fit phones and tablets as well as desktops. */
+html.web {
+  --controls-w: 0px;
+}
+/* Host and Join are shown but switched off until the web version can do them. */
+.btn .soon {
+  margin-left: 2px;
+  padding: 3px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.btn:disabled .soon {
+  /* Keeps the badge readable while the button itself is dimmed. */
+  background: rgba(255, 255, 255, 0.24);
+}
+.btn:disabled:active {
+  transform: none;
+}
+.get-app {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  border-bottom: 1px solid transparent;
+  transition: color 0.15s, border-color 0.15s;
+}
+.get-app:hover,
+.get-app:focus-visible {
+  color: #fff;
+  border-color: rgba(255, 255, 255, 0.5);
+  outline: none;
+}
+.dropzone.off,
+.dropzone.off:hover {
+  cursor: default;
+  border-color: #3a3a3a;
+  color: var(--dim);
+  background: none;
+}
+html.web .btn:focus-visible,
+html.web .me-chip:focus-visible,
+html.web .avatar-option:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  html.web *,
+  html.web *::before,
+  html.web *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Tablets and small laptop windows. */
+@media (max-width: 760px) {
+  html.web {
+    --bar-h: 56px;
+    --gutter: 18px;
+  }
+  html.web .home-intro p {
+    font-size: 16px;
+  }
+  html.web .library-panel {
+    margin-top: 24px;
+  }
+  html.web .library-panel .row-title {
+    padding: 16px 16px 4px;
+  }
+  html.web .row {
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  }
+  html.web .modal,
+  html.web .profile-panel,
+  html.web .welcome-card,
+  html.web .welcome-card.with-avatar {
+    width: calc(100vw - 2 * var(--gutter));
+    max-width: 520px;
+    max-height: calc(100dvh - 2 * var(--gutter));
+    overflow-y: auto;
+    padding: 26px 20px;
+  }
+  html.web .welcome-card h1 {
+    font-size: 23px;
+  }
+  html.web .avatar-picker {
+    grid-template-columns: repeat(5, 1fr);
+    max-height: 200px;
+  }
+  html.web .intro .lede {
+    font-size: 16px;
+  }
+}
+/* Phones. */
+@media (max-width: 480px) {
+  html.web .hero-actions {
+    flex-wrap: wrap;
+  }
+  html.web .hero-actions .btn.big {
+    flex: 1 1 0;
+    justify-content: center;
+    padding: 12px 14px;
+    font-size: 16px;
+  }
+  html.web .me-chip {
+    max-width: 46vw;
+  }
+  html.web .avatar-picker {
+    grid-template-columns: repeat(4, 1fr);
+  }
+  html.web .intro .btn {
+    min-width: 0;
+    width: 100%;
+  }
+  html.web .modal-actions .btn {
+    flex: 1;
+    justify-content: center;
+  }
+}
+/* Short screens (phones held sideways): let the whole page scroll instead of
+   squeezing the library panel to nothing. */
+@media (max-height: 520px) {
+  html.web .home {
+    overflow-y: auto;
+  }
+  html.web .library-panel {
+    flex: none;
+    min-height: 260px;
+  }
+  /* The bar scrolls away with the page instead of covering the intro, and the red
+     glow stays put behind everything so it never ends partway down. */
+  html.web .home .topbar {
+    position: absolute;
+  }
+  html.web .home .hero.backdrop {
+    position: fixed;
+  }
+}
