@@ -11,7 +11,7 @@ Videos are never uploaded anywhere. Whoever adds one keeps it on their own compu
 
 ## Get started
 
-1. **Run the server** (one person): **[download Hearth Server for Windows](https://github.com/itsAbhinavS/Hearth/releases/latest/download/Hearth_0.3.0_x64-setup.exe)** (version 0.3.0, Windows 10 and 11, 64-bit; release notes on the [releases page](https://github.com/itsAbhinavS/Hearth/releases/latest)), open it and press **Start server**. Press **Copy token** and send the token to friends and family (WhatsApp, email, anything). Keep the window open while people watch.
+1. **Run the server** (one person): **[download Hearth Server for Windows](https://github.com/itsAbhinavS/Hearth/releases/latest/download/Hearth_0.3.1_x64-setup.exe)** (version 0.3.1, Windows 10 and 11, 64-bit; release notes on the [releases page](https://github.com/itsAbhinavS/Hearth/releases/latest)), open it and press **Start server**. Press **Copy token** and send the token to friends and family (WhatsApp, email, anything). Keep the window open while people watch.
 2. **Join** (everyone): open **[itsabhinavs.github.io/Hearth](https://itsabhinavs.github.io/Hearth/)**, pick a name and an avatar, press **Join** and paste the token.
 3. **Add videos**: drop a video on the page or click the **+** tile. It stays on your computer; everyone sees its thumbnail, length and size, and anyone can click it to watch.
 
@@ -109,7 +109,7 @@ Hearth/
 
 ## Installing Hearth Server
 
-1. [Download the installer](https://github.com/itsAbhinavS/Hearth/releases/latest/download/Hearth_0.3.0_x64-setup.exe) (`Hearth_<version>_x64-setup.exe` from the [latest release](https://github.com/itsAbhinavS/Hearth/releases/latest)) and run it. It installs for the current user only, so no admin rights are needed.
+1. [Download the installer](https://github.com/itsAbhinavS/Hearth/releases/latest/download/Hearth_0.3.1_x64-setup.exe) (`Hearth_<version>_x64-setup.exe` from the [latest release](https://github.com/itsAbhinavS/Hearth/releases/latest)) and run it. It installs for the current user only, so no admin rights are needed.
 2. Windows shows **"Windows protected your PC"** because the installer isn't code-signed yet. Click **More info → Run anyway** (once).
 3. The first time you start the server, Windows Firewall may ask to allow Hearth on the network. Allow it, so browsers can connect to it directly.
 
