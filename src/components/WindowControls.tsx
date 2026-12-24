@@ -30,6 +30,21 @@ const Close = () => (
 );
 
 /**
+ * Line width for the glyphs, in CSS px: one screen pixel at 125%, two from 150% up,
+ * so the lines stay sharp at any Windows scaling. Follows the window to another screen.
+ */
+function useLineWidth() {
+  const [dpr, setDpr] = useState(() => window.devicePixelRatio || 1);
+  useEffect(() => {
+    const mq = window.matchMedia(`(resolution: ${dpr}dppx)`);
+    const changed = () => setDpr(window.devicePixelRatio || 1);
+    mq.addEventListener("change", changed);
+    return () => mq.removeEventListener("change", changed);
+  }, [dpr]);
+  return Math.max(1, Math.round(dpr)) / dpr;
+}
+
+/**
  * Minimize / maximize / close, drawn by Hearth instead of Windows (the window has no
  * native title bar) but shaped like Windows' own: flat 46 x 32 buttons in the corner,
  * grey on hover, red for close. Fixed to the top-right corner over every screen; each
@@ -38,6 +53,7 @@ const Close = () => (
 export default function WindowControls() {
   const [maximized, setMaximized] = useState(false);
   const [focused, setFocused] = useState(true);
+  const line = useLineWidth();
 
   useEffect(() => {
     if (!win) return;
@@ -53,7 +69,7 @@ export default function WindowControls() {
 
   if (!win) return null;
   return (
-    <div className={`window-controls ${focused ? "" : "blurred"}`}>
+    <div className={`window-controls ${focused ? "" : "blurred"}`} style={{ "--wc-line": line } as React.CSSProperties}>
       <button className="wc" onClick={() => win.minimize()} title="Minimize" aria-label="Minimize">
         <Minimize />
       </button>

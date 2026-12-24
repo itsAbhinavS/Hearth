@@ -1236,8 +1236,11 @@ svg {
   height: 10px;
   fill: none;
   stroke: currentColor;
-  stroke-width: 1;
+  stroke-width: var(--wc-line, 1);
   shape-rendering: crispEdges;
+  /* Snapping to whole screen pixels can push the right and bottom lines just past the
+     10 px box (at 125% it's 12.5 pixels wide): draw them anyway, never clip them. */
+  overflow: visible;
   /* Keeps the lines readable over a bright video frame; invisible on dark. */
   filter: drop-shadow(0 0 1.5px rgba(0, 0, 0, 0.55));
 }
