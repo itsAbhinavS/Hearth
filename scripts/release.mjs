@@ -1,7 +1,8 @@
-// Signs a Hearth installer for the forced updater.
+// Signs a Hearth release for the automatic updater (Windows, macOS and Linux).
 //
 //   node scripts/release.mjs keygen           make the signing key (once, ever)
-//   node scripts/release.mjs sign "notes"     sign the installer from `npm run tauri build`
+//   node scripts/release.mjs sign "notes"     sign the installer from `npm run tauri build`,
+//                                             plus the Mac and Linux files in release/
 //
 // The private key lives outside the repo, in ~/.hearth/update-signing-key.pem
 // (or HEARTH_UPDATE_SIGNING_KEY). Keep a backup of it somewhere safe: without it
@@ -52,6 +53,27 @@ function keygen() {
   console.log(`Public key (goes in src-tauri/src/update.rs as PUBLIC_KEY):\n${publicHex(privateKey)}`);
 }
 
+/** Hashes and signs one file for the updater. */
+function signFile(file, version, notes, key) {
+  const bytes = readFileSync(file);
+  const sha256 = createHash("sha256").update(bytes).digest("hex");
+  const size = statSync(file).size;
+  const message = signedMessage(version, size, sha256, notes);
+  const signature = sign(null, message, key);
+  if (!verify(null, message, createPublicKey(key), signature)) throw new Error("signature didn't verify");
+  return { size, sha256, signature: signature.toString("hex") };
+}
+
+/**
+ * Signs a release. The Windows installer comes from `npm run tauri build` on this
+ * PC; the Mac and Linux files from the Desktop workflow's artifacts (GitHub Actions),
+ * put in release/ first:
+ *   release/Hearth_<v>_universal.app.tar.gz   macOS update (Hearth.app)
+ *   release/Hearth_<v>_universal.dmg          macOS download
+ *   release/Hearth_<v>_amd64.AppImage         Linux download and update
+ * Writes release/latest.json: the Windows installer at the top (what every copy since
+ * 0.2.0 reads) and the others under `platforms`.
+ */
 function signRelease(notes) {
   const conf = JSON.parse(readFileSync(join(root, "src-tauri", "tauri.conf.json"), "utf8"));
   const version = conf.version;
@@ -63,27 +85,33 @@ function signRelease(notes) {
   if (publicHex(key) !== appPublicKey())
     throw new Error("This signing key doesn't match PUBLIC_KEY in update.rs, so installed copies would refuse the update.");
 
-  const bytes = readFileSync(installer);
-  const sha256 = createHash("sha256").update(bytes).digest("hex");
-  const size = statSync(installer).size;
-  const message = signedMessage(version, size, sha256, notes);
-  const signature = sign(null, message, key);
-  if (!verify(null, message, createPublicKey(key), signature)) throw new Error("signature didn't verify");
-
-  const manifest = {
-    version,
-    notes,
-    url: `https://github.com/${repo}/releases/download/v${version}/${name}`,
-    size,
-    sha256,
-    signature: signature.toString("hex"),
-  };
   const out = join(root, "release");
   mkdirSync(out, { recursive: true });
-  writeFileSync(join(out, "latest.json"), JSON.stringify(manifest, null, 2) + "\n");
+  const url = (file) => `https://github.com/${repo}/releases/download/v${version}/${file}`;
+  const manifest = { version, notes, url: url(name), ...signFile(installer, version, notes, key), platforms: {} };
   copyFileSync(installer, join(out, name));
-  console.log(`Signed Hearth ${version} (${(size / 1e6).toFixed(1)} MB).`);
-  console.log(`Upload release/latest.json and release/${name} to a GitHub release tagged v${version}:`);
+  const upload = [name];
+
+  const others = [
+    ["macos", `Hearth_${version}_universal.app.tar.gz`],
+    ["linux-x86_64", `Hearth_${version}_amd64.AppImage`],
+  ];
+  for (const [platform, file] of others) {
+    const path = join(out, file);
+    if (!existsSync(path)) {
+      console.warn(`No ${file} in release/: ${platform} copies won't update to ${version}.`);
+      continue;
+    }
+    manifest.platforms[platform] = { url: url(file), ...signFile(path, version, notes, key) };
+    upload.push(file);
+  }
+  const dmg = `Hearth_${version}_universal.dmg`;
+  if (existsSync(join(out, dmg))) upload.push(dmg);
+  else console.warn(`No ${dmg} in release/: Mac users would have nothing to download.`);
+
+  writeFileSync(join(out, "latest.json"), JSON.stringify(manifest, null, 2) + "\n");
+  console.log(`Signed Hearth ${version} for ${["windows", ...Object.keys(manifest.platforms)].join(", ")}.`);
+  console.log(`Upload release/latest.json and ${upload.map((u) => `release/${u}`).join(", ")} to a GitHub release tagged v${version}:`);
   console.log(`https://github.com/${repo}/releases/new?tag=v${version}`);
 }
 

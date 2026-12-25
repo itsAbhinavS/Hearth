@@ -1,6 +1,6 @@
 [package]
 name = "hearth"
-version = "0.3.1"
+version = "0.4.0"
 description = "Hearth Server: watch videos together with friends and family"
 authors = ["Abhinav Satheesh"]
 edition = "2021"
@@ -28,6 +28,25 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 rustls-platform-verifier = "0.7"
 semver = "1"
 sha2 = "0.11"
+# WebRTC for the server page where the webview has none (Linux). Built on Linux, or
+# anywhere with --features native-rtc to test it.
+webrtc = { version = "0.21", optional = true }
+rtc = { version = "0.21", optional = true }
+async-trait = { version = "0.1", optional = true }
+bytes = { version = "1", optional = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+webrtc = "0.21"
+rtc = "0.21"
+async-trait = "0.1"
+bytes = "1"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# WebKit's own settings for the server window (system::show_local_addresses).
+objc2 = "0.6"
+
+[features]
+native-rtc = ["dep:webrtc", "dep:rtc", "dep:async-trait", "dep:bytes"]
 
 [profile.dev.package."*"]
 opt-level = 2

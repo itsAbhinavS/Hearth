@@ -1,0 +1,142 @@
+# Builds Hearth Server for Windows, macOS and Linux, and tests each build for real:
+# scripts/e2e.mjs starts the app and has two people in Chrome join it, add a video
+# and watch it together. The builds (and a screenshot of each test) are kept as
+# artifacts; `node scripts/release.mjs sign` signs them for a release.
+name: Desktop
+
+on:
+  push:
+    branches: [main, develop, "feature/**"]
+    paths:
+      - "src/**"
+      - "src-tauri/**"
+      - "public/**"
+      - "scripts/e2e.mjs"
+      - "index.html"
+      - "package.json"
+      - "package-lock.json"
+      - "vite.config.ts"
+      - ".github/workflows/desktop.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            os: windows-latest
+          - name: macOS
+            # A named image: macos-latest waited for a machine and was cancelled.
+            os: macos-15
+            target: universal-apple-darwin
+          - name: Linux
+            # The oldest supported Ubuntu, so the AppImage runs on older systems too.
+            os: ubuntu-22.04
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: ${{ matrix.name }}
+
+      - name: Linux libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq libwebkit2gtk-4.1-dev librsvg2-dev patchelf libfuse2 xvfb imagemagick
+
+      - run: npm ci
+      - run: npx vitest run
+
+      - name: Rust tests (updater)
+        working-directory: src-tauri
+        run: cargo test --lib --test update
+
+      - name: Build
+        run: npx tauri build ${{ matrix.target && format('--target {0}', matrix.target) || '' }}
+
+      - name: Collect the files a release needs
+        run: |
+          v=$(node -p "require('./package.json').version")
+          mkdir -p out
+          case "${{ runner.os }}" in
+            Windows)
+              cp "src-tauri/target/release/bundle/nsis/Hearth_${v}_x64-setup.exe" out/
+              echo "APP=src-tauri/target/release/hearth.exe" >> "$GITHUB_ENV" ;;
+            macOS)
+              b=src-tauri/target/universal-apple-darwin/release/bundle
+              cp "$b/dmg/Hearth_${v}_universal.dmg" out/
+              tar -czf "out/Hearth_${v}_universal.app.tar.gz" -C "$b/macos" Hearth.app
+              echo "APP=$b/macos/Hearth.app/Contents/MacOS/hearth" >> "$GITHUB_ENV" ;;
+            Linux)
+              cp src-tauri/target/release/bundle/appimage/Hearth_${v}_amd64.AppImage out/
+              chmod +x out/*.AppImage
+              echo "APP=out/Hearth_${v}_amd64.AppImage" >> "$GITHUB_ENV" ;;
+          esac
+          ls -la out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hearth-${{ matrix.name }}
+          path: out/
+          if-no-files-found: error
+
+      - name: Test video (60 s, made here)
+        run: |
+          npm i --no-save ffmpeg-static
+          ff=$(node -p "require('ffmpeg-static')")
+          "$ff" -loglevel error -f lavfi -i testsrc2=size=1280x720:rate=30 -f lavfi -i sine=frequency=330 -t 60 \
+            -c:v libx264 -pix_fmt yuv420p -b:v 2M -c:a aac -movflags +faststart e2e-video.mp4
+          ls -la e2e-video.mp4
+
+      - name: Hearth web, served here
+        run: |
+          npm run build:web
+          nohup npx vite preview --mode web > preview.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://localhost:4173/Hearth/ > /dev/null && break; sleep 1; done
+          curl -sf http://localhost:4173/Hearth/ > /dev/null
+
+      - name: Two people join the built app and watch together
+        env:
+          # WebKitGTK under xvfb has no GPU.
+          WEBKIT_DISABLE_DMABUF_RENDERER: "1"
+          WEBKIT_DISABLE_COMPOSITING_MODE: "1"
+        run: |
+          if [ "${{ runner.os }}" = Linux ]; then
+            xvfb-run -a -s "-screen 0 1280x800x24" node scripts/e2e.mjs --app "$APP" --video e2e-video.mp4 --shot "e2e-${{ matrix.name }}.png"
+          else
+            node scripts/e2e.mjs --app "$APP" --video e2e-video.mp4 --shot "e2e-${{ matrix.name }}.png"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-${{ matrix.name }}
+          path: e2e-*.png
+          if-no-files-found: ignore

@@ -4,11 +4,13 @@ import ErrorBoundary from "./components/ErrorBoundary";
 import { IconContext } from "./icons";
 import "@fontsource-variable/inter";
 import "./styles.css";
-import { WEB } from "./platform";
+import { OS, WEB } from "./platform";
 
 if (WEB) document.documentElement.classList.add("web");
+// The desktop app's title bar differs per system (macOS keeps its own buttons).
+else document.documentElement.classList.add(`os-${OS}`);
 
-// Hearth web (the browser) and Hearth Server (the Windows app) share this entry; each
+// Hearth web (the browser) and Hearth Server (the desktop app) share this entry; each
 // build keeps only its own screens.
 const Root = WEB ? lazy(() => import("./App")) : lazy(() => import("./server/ServerApp"));
 

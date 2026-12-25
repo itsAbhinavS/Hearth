@@ -5,7 +5,9 @@
 //! the background. While offline it tries again every 30 s.
 //!
 //! `latest.json` names the version, the installer's URL, size and SHA-256, and
-//! carries an ed25519 signature over all of that (`signed_message`). The matching
+//! carries an ed25519 signature over all of that (`signed_message`). Those top-level
+//! fields are the Windows installer (the format every installed copy since 0.2.0
+//! reads); `platforms` holds the Mac and Linux files, each signed the same way. The matching
 //! public key is compiled in (`PUBLIC_KEY`), and `scripts/release.mjs` holds the
 //! only way to sign. A manifest that doesn't verify, or isn't newer than this
 //! copy, is ignored, so nobody can push an installer or a downgrade at us.
@@ -60,6 +62,34 @@ pub struct Manifest {
     pub size: u64,
     pub sha256: String,
     pub signature: String,
+    /// The other systems' files, by `Config::platform` ("macos", "linux-x86_64").
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub platforms: std::collections::BTreeMap<String, Asset>,
+}
+
+/// One system's file in `latest.json`.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Asset {
+    pub url: String,
+    pub size: u64,
+    pub sha256: String,
+    pub signature: String,
+}
+
+impl Manifest {
+    /// This manifest as seen by one system: its file in place of the Windows one.
+    /// None when the release has nothing for it.
+    pub fn for_platform(mut self, platform: Option<&str>) -> Option<Self> {
+        if let Some(p) = platform {
+            let a = self.platforms.remove(p)?;
+            self.url = a.url;
+            self.size = a.size;
+            self.sha256 = a.sha256;
+            self.signature = a.signature;
+        }
+        self.platforms.clear();
+        Some(self)
+    }
 }
 
 /// The exact bytes that are signed. scripts/release.mjs builds the same.
@@ -144,6 +174,11 @@ pub struct Config {
     /// How long `run` waits before the first check, so opening Hearth never waits on it.
     pub first_check: Duration,
     pub busy: Busy,
+    /// Which file in `latest.json` is ours: None for the Windows installer at the top,
+    /// else a key of `platforms`.
+    pub platform: Option<String>,
+    /// The downloaded file's name after `Hearth_<version>`, e.g. `_x64-setup.exe`.
+    pub file_suffix: String,
 }
 
 impl Config {
@@ -159,6 +194,8 @@ impl Config {
             auto: false,
             first_check: Duration::ZERO,
             busy: Arc::new(|| false),
+            platform: None,
+            file_suffix: "_x64-setup.exe".into(),
         }
     }
 }
@@ -266,12 +303,12 @@ impl Updater {
         self.inner.lock().unwrap().status.phase
     }
 
-    fn file_name(version: &str) -> String {
-        format!("Hearth_{version}_x64-setup.exe")
+    fn file_name(&self, version: &str) -> String {
+        format!("Hearth_{version}{}", self.cfg.file_suffix)
     }
 
     fn part_path(&self, version: &str) -> PathBuf {
-        self.cfg.dir.join(format!("{}.part", Self::file_name(version)))
+        self.cfg.dir.join(format!("{}.part", self.file_name(version)))
     }
 
     /// Installers for this version or older are of no more use.
@@ -296,8 +333,12 @@ impl Updater {
             return Ok(Fetched::Nothing);
         }
         let res = res.error_for_status()?;
-        let manifest: Manifest = match serde_json::from_slice(&res.bytes().await?) {
-            Ok(m) => m,
+        let manifest: Manifest = match serde_json::from_slice::<Manifest>(&res.bytes().await?) {
+            Ok(m) => match m.for_platform(self.cfg.platform.as_deref()) {
+                Some(m) => m,
+                // This release has nothing for this system.
+                None => return Ok(Fetched::Nothing),
+            },
             Err(e) => {
                 tracing::warn!("update manifest unreadable: {e}");
                 return Ok(Fetched::Nothing);
@@ -591,7 +632,7 @@ impl Updater {
             });
             return;
         }
-        let exe = self.cfg.dir.join(Self::file_name(&m.version));
+        let exe = self.cfg.dir.join(self.file_name(&m.version));
         let _ = std::fs::remove_file(&exe);
         if let Err(e) = std::fs::rename(&part, &exe) {
             self.set(|i| {
@@ -636,6 +677,7 @@ mod tests {
             size: 1234,
             sha256: "ab".repeat(32),
             signature: String::new(),
+            platforms: Default::default(),
         };
         let sig = key.sign(&signed_message(&m.version, m.size, &m.sha256, &m.notes));
         m.signature = data_encoding::HEXLOWER.encode(&sig.to_bytes());
@@ -677,5 +719,33 @@ mod tests {
         assert!(v("0.10.0") > v("0.9.9"));
         assert!(v("1.0.0") > v("1.0.0-beta.2"));
         assert!(v("0.2.0") == v("0.2.0"));
+    }
+
+    #[test]
+    fn platforms() {
+        let key = new_key();
+        let mut m = signed(&key, "0.4.0");
+        // Every copy since 0.2.0 reads a manifest without `platforms`.
+        let old: Manifest = serde_json::from_str(&serde_json::to_string(&m).unwrap()).unwrap();
+        assert!(old.platforms.is_empty());
+        assert_eq!(old.clone().for_platform(None), Some(old.clone()));
+        assert_eq!(old.for_platform(Some("macos")), None);
+
+        let mac = Asset { url: "https://example.com/mac.tar.gz".into(), size: 99, sha256: "cd".repeat(32), signature: String::new() };
+        let sig = key.sign(&signed_message("0.4.0", mac.size, &mac.sha256, &m.notes));
+        let mac = Asset { signature: data_encoding::HEXLOWER.encode(&sig.to_bytes()), ..mac };
+        m.platforms.insert("macos".into(), mac.clone());
+        let json = serde_json::to_string(&m).unwrap();
+        let both: Manifest = serde_json::from_str(&json).unwrap();
+
+        let win = both.clone().for_platform(None).unwrap();
+        assert_eq!(win.url, "https://example.com/x.exe");
+        win.verify(&key.verifying_key()).unwrap();
+
+        let on_mac = both.clone().for_platform(Some("macos")).unwrap();
+        assert_eq!((on_mac.url.as_str(), on_mac.size), (mac.url.as_str(), 99));
+        on_mac.verify(&key.verifying_key()).unwrap();
+        assert!(on_mac.platforms.is_empty());
+        assert_eq!(both.for_platform(Some("linux-x86_64")), None);
     }
 }

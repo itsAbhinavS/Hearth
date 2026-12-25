@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- Hearth Server keeps passing video and voice while its window is hidden: no App Nap. -->
+  <key>NSAppSleepDisabled</key>
+  <true/>
+  <!-- macOS 15 asks before an app talks to devices on the local network. -->
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>Hearth Server connects straight to the browsers of friends and family, including ones on this network.</string>
+</dict>
+</plist>

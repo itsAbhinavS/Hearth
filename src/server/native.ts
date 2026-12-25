@@ -1,4 +1,4 @@
-// The Windows app's few calls into Rust (src-tauri/src/lib.rs). Outside the app (the
+// Hearth Server's few calls into Rust (src-tauri/src/lib.rs). Outside the app (the
 // server screen opened in a browser tab while developing) they quietly do nothing.
 
 import type { UnlistenFn } from "@tauri-apps/api/event";
@@ -34,6 +34,11 @@ export const native = {
   serverState: (running: boolean, busy: boolean) => invoke<void>("server_state", { running, busy }),
   /** True once, right after Hearth restarted itself for an update while the server was on. */
   takeResume: () => invoke<boolean>("take_resume").then((r) => !!r),
+  /** True where the page's WebRTC comes from Rust (Linux). */
+  nativeRtc: () => invoke<boolean>("native_rtc").then((r) => !!r),
+  /** Set by automated tests only (HEARTH_TEST_REPORT). */
+  testMode: () => invoke<boolean>("test_mode").then((r) => !!r),
+  testReport: (text: string) => invoke<void>("test_report", { text }),
   /** Opens Hearth web in the default browser. */
   openWeb: () => invoke<void>("open_web"),
 };

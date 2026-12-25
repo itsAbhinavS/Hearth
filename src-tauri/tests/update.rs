@@ -140,6 +140,7 @@ fn sign(key: &SecretKey, version: &str, url: String, file: &[u8]) -> String {
         size: file.len() as u64,
         sha256: sha,
         signature: data_encoding::HEXLOWER.encode(&sig.to_bytes()),
+        platforms: Default::default(),
     })
     .unwrap()
 }
