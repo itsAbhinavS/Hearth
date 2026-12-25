@@ -41,6 +41,10 @@ rtc = "0.21"
 async-trait = "0.1"
 bytes = "1"
 
+[target.'cfg(target_os = "macos")'.dependencies]
+# WebKit's own settings for the server window (system::show_local_addresses).
+objc2 = "0.6"
+
 [features]
 native-rtc = ["dep:webrtc", "dep:rtc", "dep:async-trait", "dep:bytes"]
 

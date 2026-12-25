@@ -230,6 +230,10 @@ pub fn run() {
             app.manage(Arc::new(AppState { updater, dir, running, busy }));
             #[cfg(native_rtc)]
             app.manage(Arc::new(rtc::Rtc::default()));
+            #[cfg(target_os = "macos")]
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.with_webview(|wv| system::show_local_addresses(wv.inner()));
+            }
             Ok(())
         })
         .invoke_handler(handlers())

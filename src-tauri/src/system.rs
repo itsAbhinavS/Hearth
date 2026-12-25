@@ -80,6 +80,37 @@ pub fn keep_awake(on: bool) {
     }
 }
 
+// ------------------------------------------------------------------ WebRTC on macOS
+
+/// Like Safari, WKWebView hides this computer's own addresses from WebRTC (it gives
+/// out a random .local name, or nothing, instead). Browsers on the same network, or
+/// on the same Mac, then can't reach the server. Windows has the same switched off
+/// (`WebRtcHideLocalIpsWithMdns` in tauri.conf.json); here it's WebKit's own
+/// preferences, set only if this WebKit has them.
+#[cfg(target_os = "macos")]
+pub fn show_local_addresses(webview: *mut std::ffi::c_void) {
+    use objc2::{msg_send, runtime::{AnyObject, Bool, Sel}, sel};
+    if webview.is_null() {
+        return;
+    }
+    // SAFETY: `webview` is the window's WKWebView, used on the main thread
+    // (with_webview runs there); every selector is checked before it's sent.
+    unsafe {
+        let wv = webview as *mut AnyObject;
+        let config: *mut AnyObject = msg_send![wv, configuration];
+        let prefs: *mut AnyObject = msg_send![config, preferences];
+        let has = |s: Sel| -> bool { let r: Bool = msg_send![prefs, respondsToSelector: s]; r.as_bool() };
+        if has(sel!(_setWebRTCMDNSICECandidatesEnabled:)) {
+            let _: () = msg_send![prefs, _setWebRTCMDNSICECandidatesEnabled: Bool::NO];
+            tracing::info!("WebRTC: mDNS names off");
+        }
+        if has(sel!(_setICECandidateFilteringEnabled:)) {
+            let _: () = msg_send![prefs, _setICECandidateFilteringEnabled: Bool::NO];
+            tracing::info!("WebRTC: address filtering off");
+        }
+    }
+}
+
 // ------------------------------------------------------------------ links
 
 /// Hands a web address to the default browser.
