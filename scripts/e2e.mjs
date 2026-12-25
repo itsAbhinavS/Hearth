@@ -187,6 +187,7 @@ async function main() {
 
   const meera = await person(9301);
   const riya = await person(9302);
+  people = [["Meera", meera], ["Riya", riya]];
   await firstVisit(meera, "Meera");
   await firstVisit(riya, "Riya");
 
@@ -257,10 +258,15 @@ async function main() {
   ok("Meera plays: playing for both", !s.a[2] && !s.b[2]);
 }
 
+let people = [];
 try {
   await main();
 } catch (e) {
   ok(`no errors (${e.message})`, false);
+  // What each person and the server see, to tell why.
+  for (const [name, p] of people) console.log(`--- ${name}: ${(await p.js("return document.body.innerText").catch(() => "?"))?.replace(/\n+/g, " | ").slice(0, 600)}`);
+  console.log(`--- server: ${JSON.stringify(report()?.status ?? null)}`);
+  if (SHOT) screenshot(resolve(SHOT));
 }
 for (const c of children) c.kill();
 await sleep(1000);
