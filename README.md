@@ -1,29 +1,65 @@
-# Hearth
+<p align="center">
+  <img src="src-tauri/icons/128x128.png" width="96" alt="Hearth's heart shield">
+</p>
 
-Watch videos together with friends and family in different places, as if you were on the same couch.
+<h1 align="center">Hearth</h1>
 
-Hearth has two parts:
+<p align="center">
+  <b>Watch videos together with friends and family in different places, in sync, with voice chat.</b>
+</p>
 
-- **Hearth Server**, a small app for **Windows, macOS and Linux**. One person runs it and shares its **token**. It connects everyone and passes the video and voice between them. Nothing is stored on it.
-- **[Hearth web](https://itsabhinavs.github.io/Hearth/)**, which everyone opens in their browser. Join with the token, add videos from your own computer, and watch any video in the shared library in sync, with voice chat. Up to **6 people** per server.
+<p align="center">
+  <a href="https://github.com/itsAbhinavS/Hearth/releases/latest"><img src="https://img.shields.io/github/v/release/itsAbhinavS/Hearth?label=latest%20version&style=flat-square&color=e50914" alt="Latest version"></a>
+  <a href="https://itsabhinavs.github.io/Hearth/"><img src="https://img.shields.io/badge/Hearth%20web-open%20in%20your%20browser-e50914?style=flat-square" alt="Open Hearth web"></a>
+</p>
 
-Videos are never uploaded anywhere. Whoever adds one keeps it on their own computer; the others stream it through the server while they watch, the way a YouTube video plays while it loads.
+## Download
 
-## Get started
+One person runs **Hearth Server** on their computer. Everyone else just opens **Hearth web** in a browser.
 
-1. **Run the server** (one person): download Hearth Server 0.4.0 for your computer, open it and press **Start server**. Press **Copy token** and send the token to friends and family (WhatsApp, email, anything). Keep the window open while people watch.
+<p align="center">
+  <a href="https://github.com/itsAbhinavS/Hearth/releases/latest/download/Hearth_0.4.0_x64-setup.exe"><img src="https://img.shields.io/badge/Download%20for-Windows-0078D4?style=for-the-badge&logo=data:image/svg%2bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHBhdGggZmlsbD0iI2ZmZiIgZD0iTTEgMWgxMC41djEwLjVIMXpNMTIuNSAxSDIzdjEwLjVIMTIuNXpNMSAxMi41aDEwLjVWMjNIMXpNMTIuNSAxMi41SDIzVjIzSDEyLjV6Ii8+PC9zdmc+" alt="Download for Windows"></a>
+  <a href="https://github.com/itsAbhinavS/Hearth/releases/latest/download/Hearth_0.4.0_universal.dmg"><img src="https://img.shields.io/badge/Download%20for-macOS-000000?style=for-the-badge&logo=apple&logoColor=white" alt="Download for macOS"></a>
+  <a href="https://github.com/itsAbhinavS/Hearth/releases/latest/download/Hearth_0.4.0_amd64.AppImage"><img src="https://img.shields.io/badge/Download%20for-Linux-E95420?style=for-the-badge&logo=linux&logoColor=white" alt="Download for Linux"></a>
+</p>
 
-   | System | Download |
-   |---|---|
-   | **Windows** 10 and 11, 64-bit | **[Hearth_0.4.0_x64-setup.exe](https://github.com/itsAbhinavS/Hearth/releases/latest/download/Hearth_0.4.0_x64-setup.exe)** |
-   | **macOS** 11 or later, Apple silicon and Intel | **[Hearth_0.4.0_universal.dmg](https://github.com/itsAbhinavS/Hearth/releases/latest/download/Hearth_0.4.0_universal.dmg)** |
-   | **Linux**, 64-bit (Ubuntu 22.04 or later, Fedora, Debian, …) | **[Hearth_0.4.0_amd64.AppImage](https://github.com/itsAbhinavS/Hearth/releases/latest/download/Hearth_0.4.0_amd64.AppImage)** |
+<p align="center">
+  <a href="https://itsabhinavs.github.io/Hearth/"><img src="https://img.shields.io/badge/Open-Hearth%20web-E50914?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Open Hearth web"></a>
+</p>
 
-   Release notes are on the [releases page](https://github.com/itsAbhinavS/Hearth/releases/latest).
-2. **Join** (everyone): open **[itsabhinavs.github.io/Hearth](https://itsabhinavs.github.io/Hearth/)**, pick a name and an avatar, press **Join** and paste the token.
-3. **Add videos**: drop a video on the page or click the **+** tile. It stays on your computer; everyone sees its thumbnail, length and size, and anyone can click it to watch.
+| | File | Works on |
+|---|---|---|
+| **Windows** | [Hearth_0.4.0_x64-setup.exe](https://github.com/itsAbhinavS/Hearth/releases/latest/download/Hearth_0.4.0_x64-setup.exe) | Windows 10 and 11, 64-bit |
+| **macOS** | [Hearth_0.4.0_universal.dmg](https://github.com/itsAbhinavS/Hearth/releases/latest/download/Hearth_0.4.0_universal.dmg) | macOS 11 or later, Apple silicon and Intel |
+| **Linux** | [Hearth_0.4.0_amd64.AppImage](https://github.com/itsAbhinavS/Hearth/releases/latest/download/Hearth_0.4.0_amd64.AppImage) | 64-bit Ubuntu 22.04 or later, Debian, Fedora and others |
+| **Hearth web** | [itsabhinavs.github.io/Hearth](https://itsabhinavs.github.io/Hearth/) | Any modern browser on a computer, tablet or phone |
 
-Hearth isn't code-signed yet, so the first time it opens your system may warn you (the steps are under [Installing Hearth Server](#installing-hearth-server)). Hearth Server keeps itself up to date after that. A Hearth that's already installed on Windows updates by itself.
+Version 0.4.0. Every version and its notes: [releases page](https://github.com/itsAbhinavS/Hearth/releases). Hearth isn't code-signed yet, so the first time it opens your system may warn you; [Installing Hearth Server](#installing-hearth-server) has the one-time steps for each system. After that it keeps itself up to date.
+
+## What Hearth does
+
+- **Watch together from anywhere.** Up to 6 people watch the same video at the same moment. Play, pause or skip, and it happens for everyone.
+- **Talk while you watch.** Built-in voice chat, like a call.
+- **Your videos stay yours.** Videos are never uploaded. Whoever adds a video keeps it on their own computer; the others stream it while they watch.
+- **No accounts.** Pick a name and an avatar, and join with a token.
+- **Free and simple.** No subscription, no sign-up, nothing to set up beyond one app for one person.
+
+## How to watch together
+
+1. **One person starts the server.** Install Hearth Server, open it and press **Start server**. Press **Copy token** and send the token to friends and family (WhatsApp, email, anything). Keep the window open while you watch.
+2. **Everyone joins.** Open [Hearth web](https://itsabhinavs.github.io/Hearth/), pick a name, press **Join** and paste the token.
+3. **Add a video and watch.** Drop a video (MP4 or WebM) on the page. Everyone sees it in the shared library; click it to watch, and the others get a "Watch together?" notice.
+
+## In short, how it works
+
+- **Hearth Server** is a small desktop app (Tauri 2, Rust and TypeScript). It connects everyone and passes video and voice between them. Nothing is stored on it.
+- **Hearth web** is a React web app on GitHub Pages. It plays videos in the browser and keeps them in sync.
+- Browsers connect straight to the server with **WebRTC** (encrypted). The token is used to find the server through public relays, with every message sealed by the token's key (**AES-256-GCM**).
+- Videos stream in 64 KiB pieces from the owner's browser, through the server, to everyone watching; a service worker lets the browser play them like any web video.
+- Voice is Opus, with echo cancellation and noise suppression.
+- Updates are signed (**ed25519**) and install by themselves, never while someone is watching.
+
+The rest of this page goes into detail: design, building, testing and releases.
 
 ## Screenshots
 
