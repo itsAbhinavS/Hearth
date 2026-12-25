@@ -1,6 +1,6 @@
 [package]
 name = "hearth"
-version = "0.3.1"
+version = "0.4.0"
 description = "Hearth Server: watch videos together with friends and family"
 authors = ["Abhinav Satheesh"]
 edition = "2021"
