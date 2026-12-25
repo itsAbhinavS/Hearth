@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { OS } from "../platform";
 import { native } from "../server/native";
 
 /** The app's own window; none when the screen is opened in a browser tab. */
@@ -67,7 +68,8 @@ export default function WindowControls() {
     };
   }, []);
 
-  if (!win) return null;
+  // macOS keeps its own traffic lights (titleBarStyle Overlay in tauri.macos.conf.json).
+  if (!win || OS === "mac") return null;
   return (
     <div className={`window-controls ${focused ? "" : "blurred"}`} style={{ "--wc-line": line } as React.CSSProperties}>
       <button className="wc" onClick={() => win.minimize()} title="Minimize" aria-label="Minimize">

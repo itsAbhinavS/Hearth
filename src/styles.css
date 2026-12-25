@@ -1859,6 +1859,14 @@ html.web .avatar-option:focus-visible {
   align-items: center;
   gap: 10px;
 }
+/* macOS: the system's traffic lights sit at the left of the bar (trafficLightPosition in
+   tauri.macos.conf.json), so the logo moves right and the right corner needs no room. */
+html.os-mac {
+  --controls-w: 0px;
+}
+html.os-mac .server-bar {
+  padding-left: 88px;
+}
 .server-tag {
   padding: 3px 8px;
   border-radius: 999px;

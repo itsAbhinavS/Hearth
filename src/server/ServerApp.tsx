@@ -7,6 +7,12 @@ import { MAX_PEOPLE, WEB_URL } from "../shared/protocol";
 import { newToken, parseToken } from "../shared/token";
 import { HearthServer, ServerStatus } from "./engine";
 import { native } from "./native";
+import { useNativeRtc } from "./native-rtc";
+
+/** Linux's webview has no WebRTC: the page gets it from Rust instead. Asked once. */
+const rtcReady = native.nativeRtc().then((on) => {
+  if (on || typeof RTCPeerConnection === "undefined") useNativeRtc();
+});
 
 const TOKEN_KEY = "hearth-server-token";
 /** The token the server last ran with: only a token people may have can be replaced. */
@@ -36,7 +42,7 @@ const PHASE_TEXT: Record<ServerStatus["phase"], string> = {
 };
 
 /**
- * The Windows app: Hearth Server. Start it, copy the token for friends and family,
+ * The desktop app: Hearth Server. Start it, copy the token for friends and family,
  * and leave it open. Nothing else happens here; watching is in Hearth web.
  */
 export default function ServerApp() {
@@ -50,7 +56,7 @@ export default function ServerApp() {
 
   useEffect(() => server.subscribe(setStatus), []);
 
-  // Rust keeps the PC awake while the server is on, and holds updates while anyone is connected.
+  // Rust keeps the computer awake while the server is on, and holds updates while anyone is connected.
   const running = status.phase !== "stopped";
   const busy = status.people > 0;
   useEffect(() => {
@@ -65,9 +71,25 @@ export default function ServerApp() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Automated tests (HEARTH_TEST_REPORT, scripts/e2e.mjs): start straight away and keep
+  // writing the token and the numbers to the file Rust names.
+  const latest = useRef({ token, status });
+  latest.current = { token, status };
+  useEffect(() => {
+    let timer = 0;
+    void native.testMode().then((on) => {
+      if (!on) return;
+      void start();
+      timer = window.setInterval(() => void native.testReport(JSON.stringify(latest.current)), 500);
+    });
+    return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   async function start() {
     setError("");
     try {
+      await rtcReady;
       await server.start(token);
       localStorage.setItem(USED_KEY, token);
       setUsed(true);
@@ -88,7 +110,7 @@ export default function ServerApp() {
         clearTimeout(copyTimer.current);
         copyTimer.current = window.setTimeout(() => setCopied(false), 1800);
       },
-      () => setError("Couldn't copy. Select the token and press Ctrl+C."),
+      () => setError("Couldn't copy. Select the token and copy it."),
     );
   }
 
@@ -122,7 +144,7 @@ export default function ServerApp() {
           <section className="server-card">
             <h1>Hearth Server</h1>
             <p className="muted">
-              Hearth web needs a server to connect friends and family. This PC is that server: it passes the videos and voice between everyone.
+              Hearth web needs a server to connect friends and family. This computer is that server: it passes the videos and voice between everyone.
               Nothing is stored here.
             </p>
             <button className="btn red big" onClick={start}>

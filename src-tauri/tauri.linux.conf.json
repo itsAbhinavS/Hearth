@@ -1,0 +1,27 @@
+{
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Hearth Server",
+        "width": 540,
+        "height": 640,
+        "minWidth": 420,
+        "minHeight": 520,
+        "backgroundColor": "#141414",
+        "dragDropEnabled": false,
+        "decorations": false
+      }
+    ]
+  },
+  "bundle": {
+    "targets": [
+      "appimage"
+    ],
+    "linux": {
+      "appimage": {
+        "bundleMediaFramework": false
+      }
+    }
+  }
+}
