@@ -30,5 +30,8 @@ export {
   Trash,
   Users,
   WindowsLogo,
+  AppleLogo,
+  LinuxLogo,
+  Desktop,
   X,
 } from "@phosphor-icons/react";

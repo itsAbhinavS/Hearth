@@ -5,8 +5,8 @@ import MovieCard from "../components/MovieCard";
 import ImportZone from "../components/ImportZone";
 import OverlayScrollbar from "../components/OverlayScrollbar";
 import { AvatarBox } from "../components/AvatarPicker";
-import { DESKTOP_DOWNLOAD } from "../platform";
-import { SignIn, WindowsLogo } from "../icons";
+import { DESKTOP_DOWNLOAD, OS } from "../platform";
+import { AppleLogo, Desktop, LinuxLogo, SignIn, WindowsLogo } from "../icons";
 
 type Props = {
   name: string;
@@ -46,7 +46,7 @@ export default function Home({ name, avatar, onProfile, library, onJoin, onFix, 
           </button>
         </div>
         <a className="get-app" href={DESKTOP_DOWNLOAD} target="_blank" rel="noopener noreferrer">
-          <WindowsLogo /> Run your own: get Hearth Server for Windows
+          <GetApp />
         </a>
       </section>
 
@@ -66,4 +66,12 @@ export default function Home({ name, avatar, onProfile, library, onJoin, onFix, 
       <OverlayScrollbar target={shelf} inside />
     </div>
   );
+}
+
+/** The download link names the visitor's own system: Hearth Server runs on Windows, macOS and Linux. */
+function GetApp() {
+  if (OS === "mac") return <><AppleLogo /> Run your own: get Hearth Server for Mac</>;
+  if (OS === "linux") return <><LinuxLogo /> Run your own: get Hearth Server for Linux</>;
+  if (OS === "windows") return <><WindowsLogo /> Run your own: get Hearth Server for Windows</>;
+  return <><Desktop /> Run your own: get Hearth Server for your computer</>;
 }

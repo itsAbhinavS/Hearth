@@ -243,7 +243,7 @@ export class VoiceController {
     this.capture(stream);
   }
 
-  /** Asks Windows for the mic. On failure says why and leaves the mic off. */
+  /** Asks for the mic. On failure says why and leaves the mic off. */
   private async openMic(): Promise<MediaStream | null> {
     try {
       return await navigator.mediaDevices.getUserMedia({
@@ -262,7 +262,7 @@ export class VoiceController {
         starting: false,
         myLevel: 0,
         error: blocked
-          ? "Microphone access was blocked. Allow it in Windows Settings → Privacy → Microphone."
+          ? "Microphone access was blocked. Allow it for this site, and for the browser in your computer's privacy settings."
           : "Couldn't find a microphone.",
       });
       this.announce();
@@ -291,7 +291,7 @@ export class VoiceController {
       // Keeps failing (no mic at all any more): stop and say so rather than loop.
       if (this.restarts.length > 5) {
         this.stopMic();
-        this.set({ error: "The microphone stopped working. Turn it on again, or check it in Windows Settings → Sound." });
+        this.set({ error: "The microphone stopped working. Turn it on again, or check it in your computer's sound settings." });
         return;
       }
       this.stream?.getTracks().forEach((t) => t.stop());
