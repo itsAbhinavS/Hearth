@@ -172,7 +172,7 @@ Hearth/
 
 1. [Download the disk image](https://github.com/itsAbhinavS/Hearth/releases/latest/download/Hearth_0.4.0_universal.dmg), open it and drag **Hearth** to **Applications**. One download works on Apple silicon and Intel Macs.
 2. Open Hearth from Applications. The app isn't notarized by Apple yet, so the Mac says it can't check it: click **Done**, then open **System Settings → Privacy & Security**, scroll down and click **Open Anyway** next to Hearth (once). On macOS 14 and earlier, Control-click Hearth in Applications and choose **Open** instead.
-3. If the Mac's firewall is on, allow Hearth's incoming connections when asked.
+3. When the Mac asks to let Hearth find devices on local networks, or (with the firewall on) to accept incoming connections, click **Allow**, so browsers can connect to it.
 
 Keep Hearth in Applications (or any folder you can write to): it updates by replacing itself there.
 
