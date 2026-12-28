@@ -3,7 +3,7 @@
 Hearth is for friends and family in different places to watch videos (movies, shows, clips, anything) in sync, with voice chat. This repository holds two apps, each in its own folder with its own README.md and CLAUDE.md (Claude Code reads that one too when working in the folder):
 
 - `hearth-server-web/`: **Hearth Server** (Tauri desktop app for Windows, macOS and Linux; one person runs it and shares its token) and **Hearth web** (the browser app on GitHub Pages; everyone joins with the token). The current Hearth, released as v0.3.0 onwards.
-- `hearth-standalone/`: **Hearth Standalone**, the original peer-to-peer Windows app (Hearth up to v0.2.0, restored from commit 2de6c72). Everyone installs it; the host's computer streams over iroh, with n0's public relays when a direct connection fails.
+- `hearth-standalone/`: **Hearth Standalone**, the original peer-to-peer Windows app (Hearth up to v0.2.0, restored from commit 2de6c72). Everyone installs it; every video streams over iroh straight from the file of whoever added it (nothing copied or downloaded), through the host, with n0's public relays when a direct connection fails.
 
 They are separate projects: each has its own `package.json`, `node_modules`, `src-tauri` and `scripts`, so run every npm, cargo and node command inside the folder. Never import code from one into the other. They must keep apart on one computer: Hearth Standalone has its own product name and identifier (`com.abhinavsatheesh.hearth.standalone`), data folder (`%APPDATA%/Hearth Standalone`) and update channel (`hearth-standalone/latest.json` on main), and Hearth Server's updater reads the repository's latest GitHub release, so a Standalone release must never be marked latest.
 

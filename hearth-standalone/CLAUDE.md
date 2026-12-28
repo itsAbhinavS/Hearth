@@ -1,6 +1,6 @@
 # Hearth Standalone
 
-The original Hearth (up to v0.2.0), restored as its own app: a Windows desktop app for friends and family in different places to watch videos (movies, shows, clips, anything) from the host's own computer in sync, with voice chat. No server: the host's PC is the host. README.md has the full design; this file holds the rules for working on this folder's code. Shared rules (icons, wording, git, graphify) are in ../CLAUDE.md.
+The original Hearth (up to v0.2.0), restored as its own app: a Windows desktop app for friends and family in different places to watch videos (movies, shows, clips, anything) in sync, with voice chat. No server: the host's PC is the host, and every video plays straight from the file of whoever added it (nothing is copied, converted or downloaded). README.md has the full design; this file holds the rules for working on this folder's code. Shared rules (icons, wording, git, graphify) are in ../CLAUDE.md.
 
 ## Stack
 
@@ -8,10 +8,10 @@ The original Hearth (up to v0.2.0), restored as its own app: a Windows desktop a
 - P2P: iroh (QUIC) with the ALPN `hearth/1`, on iroh's N0 preset: when a direct connection fails (phone hotspots, mobile data) traffic goes through n0's public relays, which is why this app connects where Hearth Server's direct WebRTC can't. A room is the host plus up to 4 guests (`MAX_PEOPLE` = 5 in `net.rs`), each guest connected to the host only; the host relays sync, mic state and voice. The host shares an invite (`src-tauri/src/invite.rs`): its endpoint ID plus a random room secret. The guest dials that ID directly.
 - Failures: see the header of `src-tauri/src/net.rs` (pings, reconnecting guests, kept seat, the `epoch` that stops stale tasks). Any change to joining, leaving or sync must keep `tests/scenarios.rs` and `src/sync.test.ts` passing.
 - Identity and trust: one permanent ed25519 key per install (`identity.key`, `src-tauri/src/partners.rs`). Remembered friends and family are in `partners.json`. A second ALPN, `hearth/presence/1`, reports online / hosting status, and only to trusted devices.
-- Videos: converted with ffmpeg to H.264/AAC MP4 with faststart. A video's ID is the BLAKE3 hash of the file. Files are split into 1 MiB chunks, each with its own hash.
-- Adding and deleting: a picked or dropped video first goes through the upload pop-up (`UploadModal.tsx`, `library_preview`); `library_import` takes the name typed there. `library_delete` (`Net::delete_video`) stops a download of it and removes this computer's copy only; a guest can download it again while the host has it. Video names never wrap: `.clip` in CSS, `shortTitle()` inside sentences.
-- Unused videos: each video folder has an `opened` file (unix seconds). Playing it (`stream.rs`) or serving its chunks to the room (`net.rs`) calls `Library::touch`. `remove_unused_videos` in `lib.rs` deletes videos not opened for `UNUSED_DAYS` (28) and emits `library-expired`; `HEARTH_UNUSED_SECS` / `HEARTH_UNUSED_FIRST_SECS` shorten it for testing.
-- Downloads use Hearth's own chunk protocol (`src-tauri/src/net.rs`), fetching the chunks at the playhead first. Playback goes through a local axum range server (`src-tauri/src/stream.rs`).
+- Videos: linked where they are, never copied, converted or downloaded (the owner asked for no disk space taken by videos). `library.rs` keeps `videos.json` (random 64-hex id, title, path, size, duration) and a small poster per video in `posters/`. A file that moved or changed size is `missing`: never served, never shared. Only formats WebView2 plays (MP4 H.264/AAC, WebM) work; the add pop-up checks that.
+- Adding: a picked or dropped video goes through `UploadModal.tsx`: `library_preview` gives a one-off `/preview/<token>` URL, the window plays it hidden and muted to read the duration and draw a JPEG poster, then `library_import(path, title, duration, poster)`. Host and guests can both add videos, at home or in a room. `library_delete` (`Net::delete_video`) forgets one of your videos; the file is never touched. Video names never wrap: `.clip` in CSS, `shortTitle()` inside sentences.
+- Everyone's videos: a guest sends its own list (`Ctrl::Library`) on join and on every change; the host merges its own and every connected guest's (`room_library`, each with `owner` / `owner_name`) and sends the whole list to the guests. A guest's videos leave the room when they disconnect.
+- Streaming (`net.rs`, "videos" section): pieces are 1 MiB. Your own video is read from its file. Anyone else's comes through `Net::chunk`: from the memory cache (`cache.rs`, 384 MB LRU, cleared on leave), else fetched upstream (a guest asks the host; the host asks the owning guest and keeps the pieces it passes on). `Net::watching` keeps `AHEAD` (32) pieces coming ahead of the playhead with 4 workers. Nothing of anyone else's video is ever written to disk; `tests/session.rs` checks every data folder stays small. Playback goes through a local axum range server (`src-tauri/src/stream.rs`).
 - Sync: the host holds the playback state (`src/sync.ts`). Every video someone is watching is its own sub-room with its own state, members and invited people; several can be on at once. Membership comes from each person's status (`watching`), never from a one-off message. Voice stays room-wide.
 - Voice: the mic is captured in the WebView with echo cancellation, noise suppression and auto gain. It's encoded to Opus with WebCodecs and sent as QUIC datagrams (`src/voice.ts`). Voice heals itself: a mic that's on but sends nothing for 1.5 s is reopened, and a frame far behind the last one is a rejoiner's new stream, not a late frame. Hearth's window allows the mic itself (`allow_microphone` in `lib.rs`), so WebView2's prompt never shows. `tests/scenarios.rs` checks voice after reconnects and rejoins.
 - Avatars: DiceBear (`@dicebear/core` + `@dicebear/styles`), only Bears, Cats, Dogs, Jonna Kids and Sprouts (CC0), drawn locally in `src/avatar.ts`. Saved and sent as `"style:seed"`; `""` is the first letter. The Rust side only accepts that list (`clean_avatar` in `net.rs`), so add a style in both places.
@@ -34,10 +34,9 @@ export PATH="$HOME/.cargo/bin:$PATH"
 npm run tauri dev                      # run in development
 npx tsc --noEmit                       # type-check the UI
 npm test                               # sync under bad networks (FUZZ_SEEDS=300 for more)
-cd src-tauri && cargo test --test import   # needs ffmpeg; HEARTH_TEST_VIDEOS=<file>
-cd src-tauri && cargo test --test session  # real P2P run over the internet
+cd src-tauri && cargo test --test library  # videos stay where they are
+cd src-tauri && cargo test --test session  # real P2P run over the internet; HEARTH_TEST_VIDEOS=<an mp4>
 cd src-tauri && cargo test --test scenarios -- --test-threads 6   # joins, refusals, reconnects (~75 s)
-cd src-tauri && cargo test --test resume_download                 # needs HEARTH_TEST_VIDEOS
 npm run tauri build                    # installer in src-tauri/target/release/bundle/nsis/
 cd src-tauri && cargo test --test update                          # the automatic updater (~10 s)
 node scripts/release.mjs sign "notes"  # sign a release: release/latest.json + installer to upload
@@ -49,4 +48,3 @@ node scripts/release.mjs sign "notes"  # sign a release: release/latest.json + i
 ## Rules
 
 - Releases: the version lives in `tauri.conf.json`, `Cargo.toml` and `package.json`; bump all three. Sign with `scripts/release.mjs` (key in `~/.hearth/update-signing-key.pem`, never in the repo; the same key as Hearth Server). Upload the installer (`Hearth-Standalone_<version>_x64-setup.exe`) to a GitHub release tagged `standalone-v<version>` that is NOT marked latest, then commit `release/latest.json` as `hearth-standalone/latest.json` on main. That commit updates every copy by itself within about 30 minutes, so only do it when the owner asks.
-- ffmpeg isn't bundled. The app finds it next to the exe, on PATH, or in a winget install, and offers a one-click winget install. Only the host needs it.

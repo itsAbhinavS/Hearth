@@ -1,5 +1,5 @@
 # Builds Hearth Standalone (hearth-standalone/), the peer-to-peer Windows app, and
-# runs its checks that need no network or ffmpeg. The installer is kept as an
+# runs its checks that need no network. The installer is kept as an
 # artifact; `node scripts/release.mjs sign` signs it for a release.
 name: Standalone
 
@@ -49,9 +49,9 @@ jobs:
       - run: npx tsc --noEmit
       - run: npx vitest run
 
-      - name: Rust tests (updater)
+      - name: Rust tests (updater, library)
         working-directory: hearth-standalone/src-tauri
-        run: cargo test --test update
+        run: cargo test --lib --test update --test library
 
       - name: Build
         run: npx tauri build

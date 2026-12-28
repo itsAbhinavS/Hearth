@@ -66,7 +66,7 @@ Version 0.4.0. Every version and its notes: [releases page](https://github.com/i
 | Folder | What it is | Who installs what |
 |---|---|---|
 | [`hearth-server-web/`](hearth-server-web/README.md) | **Hearth Server and Hearth web**, the current Hearth (0.4.0). The server passes video and voice between everyone; Hearth web is the player in the browser. | One person installs Hearth Server (Windows, macOS, Linux). Everyone else just opens Hearth web. |
-| [`hearth-standalone/`](hearth-standalone/README.md) | **Hearth Standalone**, the original peer-to-peer app (Hearth up to 0.2.0), brought back as its own app. The host's computer streams straight to up to four others, and when a direct connection isn't possible (a phone hotspot, mobile data) it goes through free public relays instead. | Everyone installs it (Windows). Not released yet: build it from its folder. |
+| [`hearth-standalone/`](hearth-standalone/README.md) | **Hearth Standalone**, the original peer-to-peer app (Hearth up to 0.2.0), brought back as its own app. Everyone's videos play straight from the computer of whoever added them, to up to four others, with nothing copied or downloaded. When a direct connection isn't possible (a phone hotspot, mobile data) it goes through free public relays instead. | Everyone installs it (Windows). Not released yet: build it from its folder. |
 
 Both can be installed on the same computer: they have different names, install folders, data folders and update channels.
 
