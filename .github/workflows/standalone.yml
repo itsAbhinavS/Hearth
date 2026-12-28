@@ -61,3 +61,158 @@ jobs:
           name: hearth-standalone-Windows
           path: hearth-standalone/src-tauri/target/release/bundle/nsis/*.exe
           if-no-files-found: error
+
+  # The Android app (a phone joins a room and watches). Tauri's Android project is
+  # made here when it isn't in the repository yet, then fitted by android-setup.mjs.
+  # The APK is left unsigned for a release (signed on the owner's computer) plus a copy
+  # signed with a throwaway key for the emulator below.
+  android:
+    name: Android
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: hearth-standalone/package-lock.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,x86_64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: hearth-standalone/src-tauri
+
+      - run: npm ci
+
+      - name: Android project
+        run: |
+          export NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          if [ ! -d src-tauri/gen/android ]; then
+            npx tauri android init --ci
+            npx tauri icon src-tauri/app-icon.png
+          fi
+          node scripts/android-setup.mjs
+
+      - name: Build
+        run: |
+          export NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          npx tauri android build --apk --target aarch64 --target x86_64 --ci
+
+      - name: Sign a test copy
+        run: |
+          APK=$(find src-tauri/gen/android/app/build/outputs/apk -name '*-unsigned.apk' | head -1)
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          keytool -genkeypair -keystore test.jks -storepass hearth-test -keypass hearth-test -alias test \
+            -keyalg RSA -keysize 2048 -validity 30 -dname "CN=Hearth test"
+          "$BT/apksigner" sign --ks test.jks --ks-pass pass:hearth-test --out hearth-test.apk "$APK"
+          cp "$APK" hearth-standalone-unsigned.apk
+          cp "$BT/lib/apksigner.jar" .
+          ls -la *.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hearth-standalone-Android
+          path: |
+            hearth-standalone/hearth-test.apk
+            hearth-standalone/hearth-standalone-unsigned.apk
+            hearth-standalone/apksigner.jar
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-project
+          path: |
+            hearth-standalone/src-tauri/gen/android
+            !hearth-standalone/src-tauri/gen/android/**/build/**
+            !hearth-standalone/src-tauri/gen/android/.gradle/**
+            !hearth-standalone/src-tauri/gen/android/app/src/main/jniLibs/**
+            hearth-standalone/src-tauri/icons
+          include-hidden-files: true
+
+  # The Android app on an emulator, used as a friend would (scripts/android-e2e.mjs):
+  # it joins a room opened on this machine by scripts/test-host.ts and plays its video.
+  android-e2e:
+    name: Android on an emulator
+    needs: android
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: hearth-standalone/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: hearth-standalone/src-tauri
+
+      - name: Linux libraries for the test host
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq libwebkit2gtk-4.1-dev librsvg2-dev ffmpeg
+
+      - run: npm ci
+
+      - name: Test host
+        working-directory: hearth-standalone/src-tauri
+        run: cargo build --example test_host
+
+      - name: Test video
+        run: >
+          ffmpeg -loglevel error -f lavfi -i testsrc2=size=1280x720:rate=30
+          -f lavfi -i anullsrc=r=48000:cl=stereo -t 60 -c:v libx264 -pix_fmt yuv420p
+          -c:a aac -movflags +faststart -shortest test.mp4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: hearth-standalone-Android
+          path: hearth-standalone/apk
+
+      - name: Open the room
+        run: |
+          nohup npx vite-node scripts/test-host.ts -- src-tauri/target/debug/examples/test_host test.mp4 60 > host.log 2>&1 &
+          for i in $(seq 90); do grep -q HEARTH_INVITE host.log && break; sleep 1; done
+          cat host.log
+          echo "INVITE=$(grep -m1 HEARTH_INVITE host.log | cut -d' ' -f2)" >> "$GITHUB_ENV"
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          working-directory: hearth-standalone
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          disable-animations: true
+          script: node scripts/android-e2e.mjs apk/hearth-test.apk ${{ env.INVITE }} host.log
+
+      - if: always()
+        run: tail -40 host.log || true
+
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-e2e
+          path: |
+            hearth-standalone/e2e-android
+            hearth-standalone/host.log

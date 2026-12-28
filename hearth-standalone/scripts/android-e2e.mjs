@@ -1,0 +1,120 @@
+// Uses the Android app on an emulator the way a friend would, over adb: pick a name,
+// Join with the invite, open the host's video, start it, and check it really plays.
+// The host is scripts/test-host.ts on the same machine; its log says what the room's
+// clock sees. Screenshots go to e2e-android/. Run by .github/workflows/standalone.yml.
+//
+//   node scripts/android-e2e.mjs <app.apk> <invite> <host.log>
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+
+const PKG = "com.abhinavsatheesh.hearth.standalone";
+const [apk, invite, hostLog] = process.argv.slice(2);
+const OUT = "e2e-android";
+fs.mkdirSync(OUT, { recursive: true });
+
+const adb = (...args) => execFileSync("adb", args, { encoding: "utf8", maxBuffer: 1 << 26 });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const t0 = Date.now();
+const log = (msg) => console.log(`[${((Date.now() - t0) / 1000).toFixed(1)}s] ${msg}`);
+
+let shots = 0;
+function shot(name) {
+  const png = execFileSync("adb", ["exec-out", "screencap", "-p"], { maxBuffer: 1 << 26 });
+  const file = `${OUT}/${String(++shots).padStart(2, "0")}-${name}.png`;
+  fs.writeFileSync(file, png);
+  log(`screenshot ${file}`);
+}
+
+/** Every element on screen, from uiautomator (the WebView's page included). */
+function screen() {
+  try {
+    adb("shell", "uiautomator", "dump", "/sdcard/ui.xml");
+    const xml = adb("exec-out", "cat", "/sdcard/ui.xml");
+    return [...xml.matchAll(/<node ([^>]*?)\/?>/g)].map(([, attrs]) => {
+      const a = Object.fromEntries([...attrs.matchAll(/([\w-]+)="([^"]*)"/g)].map(([, k, v]) => [k, v.replace(/&apos;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&")]));
+      const [x1, y1, x2, y2] = (a.bounds.match(/\d+/g) ?? [0, 0, 0, 0]).map(Number);
+      return { text: a.text || a["content-desc"] || "", cls: a.class, x: (x1 + x2) >> 1, y: (y1 + y2) >> 1, w: x2 - x1 };
+    });
+  } catch {
+    return []; // The screen changed mid-dump: try again.
+  }
+}
+
+async function find(what, pick, timeout = 60_000) {
+  const end = Date.now() + timeout;
+  while (Date.now() < end) {
+    const hits = screen().filter(pick);
+    if (hits.length) return hits;
+    await sleep(1000);
+  }
+  shot(`missing-${what.replace(/\W+/g, "-")}`);
+  console.log(screen().filter((n) => n.text).map((n) => `  ${n.cls} "${n.text}"`).join("\n"));
+  throw new Error(`Never saw ${what}`);
+}
+const text = (s) => (n) => n.text.trim() === s;
+const has = (s) => (n) => n.text.includes(s);
+const tap = (n) => adb("shell", "input", "tap", String(n.x), String(n.y));
+async function tapText(label, pick = text(label), last = false) {
+  const hits = await find(label, pick);
+  tap(last ? hits[hits.length - 1] : hits[0]);
+  log(`tapped "${label}"`);
+}
+
+// Fresh install, with the microphone already allowed (-g), so no prompt covers the page.
+adb("install", "-r", "-g", apk);
+adb("shell", "am", "start", "-n", `${PKG}/.MainActivity`);
+log("started Hearth");
+
+await tapText("Get started", text("Get started"), false);
+const [name] = await find("the name box", (n) => n.cls === "android.widget.EditText");
+tap(name);
+adb("shell", "input", "text", "Riya");
+await sleep(500);
+shot("name");
+await tapText("Continue");
+
+await find("Home", has("Join with the invite"));
+shot("home");
+await tapText("Join");
+const [box] = await find("the invite box", (n) => n.cls === "android.widget.EditText");
+tap(box);
+adb("shell", "input", "text", invite);
+await sleep(500);
+shot("invite");
+// The pop-up's Join is the last "Join" on screen (the Home button is behind it).
+await tapText("Join", text("Join"), true);
+
+await find("the room", has("Abhinav's room"), 90_000);
+log("in Abhinav's room");
+await find("the host's video", has("Northern lights"));
+await sleep(1500);
+shot("room");
+
+await tapText("Northern lights", has("Northern lights"));
+// The host's app isn't watching, so the video waits for it; carry on without.
+await tapText("Start without Abhinav", has("Start without"), false);
+
+// The room's clock (on the host) must see it playing with Riya in it, and moving.
+const end = Date.now() + 90_000;
+let playing = 0;
+let moving = false;
+while (Date.now() < end && !moving) {
+  const states = fs.readFileSync(hostLog, "utf8").split("\n").filter((l) => l.startsWith("STATE playing") && l.includes("waiting=false") && l.includes("Riya"));
+  const pos = Number(states.at(-1)?.split(" ")[2] ?? 0);
+  if (pos > playing + 4 && playing > 0) {
+    log(`playing for everyone, at ${pos.toFixed(1)} s`);
+    moving = true;
+  }
+  if (pos > 0 && !playing) playing = pos;
+  await sleep(1000);
+}
+if (!moving) throw new Error(playing ? "The video started but didn't keep playing" : "The video never played");
+await sleep(2000);
+shot("playing");
+// A tap shows the controls (and doesn't pause).
+adb("shell", "input", "tap", "540", "900");
+await sleep(800);
+shot("controls");
+const times = (await find("the time", (n) => /\d+:\d\d \/ \d+:\d\d/.test(n.text))).map((n) => n.text);
+log(`player shows ${times[0]}`);
+log("all passed");
