@@ -1,6 +1,6 @@
+pub mod cache;
 pub mod invite;
 pub mod library;
-pub mod media;
 pub mod net;
 pub mod partners;
 pub mod profile;
@@ -70,67 +70,28 @@ fn library_list(state: State) -> Vec<MovieInfo> {
     state.library.list()
 }
 
+/// Add one of your videos where it is: nothing is copied. `duration` and `poster`
+/// (a JPEG as base64) come from the add-a-video pop-up, which played the file once.
 #[tauri::command]
-async fn library_import(state: State<'_>, path: String, title: Option<String>) -> CmdResult<MovieInfo> {
-    let emit = state.emit.clone();
-    let src = PathBuf::from(&path);
-    let title = title.map(|t| library::clean_title(&t)).filter(|t| !t.is_empty()).unwrap_or_else(|| library::title_from_file(&src));
-    let shown = title.clone();
-    let progress: library::ProgressFn = Arc::new(move |stage: &str, p: f64| {
-        emit("import-progress", json!({ "path": path, "title": shown, "stage": stage, "progress": p }));
-    });
-    let info = state.library.import(src, &title, progress).await.map_err(err)?;
+async fn library_import(state: State<'_>, path: String, title: Option<String>, duration: f64, poster: Option<String>) -> CmdResult<MovieInfo> {
+    let poster = poster.and_then(|p| data_encoding::BASE64.decode(p.trim_start_matches("data:image/jpeg;base64,").as_bytes()).ok()).unwrap_or_default();
+    let info = state.library.add(&PathBuf::from(&path), title.as_deref().unwrap_or(""), duration, &poster).map_err(err)?;
     state.net.library_changed().await;
     Ok(info)
 }
 
-/// Videos nobody has opened for 28 days are removed by themselves: shortly after
-/// start (once the window is listening), then every hour. HEARTH_UNUSED_SECS sets a
-/// shorter age for testing.
-fn remove_unused_videos(net: Arc<Net>, emit: Emit) {
-    let max_age = std::env::var("HEARTH_UNUSED_SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(library::UNUSED_DAYS * 86_400);
-    let first = std::env::var("HEARTH_UNUSED_FIRST_SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(30);
-    tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(std::time::Duration::from_secs(first)).await;
-        loop {
-            let removed = net.remove_unused(max_age).await;
-            if !removed.is_empty() {
-                emit("library-expired", json!({ "titles": removed, "days": max_age / 86_400 }));
-            }
-            tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
-        }
-    });
-}
-
-/// What the upload pop-up shows before a video is added: its name, size, length and
-/// a poster frame (a JPEG data URL; empty when ffmpeg can't make one).
+/// The add-a-video pop-up's first look at a file: its name, size, and a local address
+/// the window plays it from to read its length and a poster frame.
 #[tauri::command]
-async fn library_preview(path: String) -> CmdResult<serde_json::Value> {
-    let src = PathBuf::from(&path);
-    let size = std::fs::metadata(&src).map_err(|e| format!("Couldn't open that file: {e}"))?.len();
-    let duration = media::duration(&src).await.map_err(|_| "That file doesn't look like a video Hearth can read.".to_string())?;
-    let tmp = std::env::temp_dir().join(format!("hearth-preview-{}.jpg", rand::random::<u32>()));
-    let poster = match media::thumbnail(&src, &tmp, duration).await {
-        Ok(()) => std::fs::read(&tmp).map(|b| format!("data:image/jpeg;base64,{}", data_encoding::BASE64.encode(&b))).unwrap_or_default(),
-        Err(_) => String::new(),
-    };
-    let _ = std::fs::remove_file(&tmp);
-    Ok(json!({ "title": library::title_from_file(&src), "size": size, "duration": duration, "poster": poster }))
+fn library_preview(state: State, path: String) -> CmdResult<serde_json::Value> {
+    let (token, title, size) = state.library.preview(&PathBuf::from(&path)).map_err(err)?;
+    Ok(json!({ "title": title, "size": size, "url": format!("http://127.0.0.1:{}/preview/{token}", state.stream_port) }))
 }
 
+/// Forget one of your videos. The file itself stays where it is.
 #[tauri::command]
 async fn library_delete(state: State<'_>, id: String) -> CmdResult<()> {
     state.net.delete_video(&id).await.map_err(err)
-}
-
-#[tauri::command]
-fn ffmpeg_status() -> bool {
-    media::ffmpeg_available()
-}
-
-#[tauri::command]
-async fn ffmpeg_install() -> CmdResult<()> {
-    media::install_ffmpeg().await.map_err(err)
 }
 
 #[tauri::command]
@@ -187,23 +148,17 @@ async fn room_members(state: State<'_>) -> CmdResult<Value> {
     Ok(serde_json::json!({ "members": state.net.room_members().await, "you": state.net.id().to_string(), "max": net::MAX_PEOPLE }))
 }
 
+/// Every video in the room (everyone's), as the screen shows them.
 #[tauri::command]
-async fn remote_library(state: State<'_>) -> CmdResult<Vec<MovieInfo>> {
-    Ok(state.net.remote_library().await)
+async fn room_videos(state: State<'_>) -> CmdResult<Vec<MovieInfo>> {
+    Ok(state.net.room_videos().await)
 }
 
+/// Seconds of the video ready to play from `position` without waiting.
 #[tauri::command]
-async fn download_start(state: State<'_>, id: String) -> CmdResult<()> {
-    state.net.ensure_download(&id).await.map_err(err)
-}
-
-/// How much of the video is ready ahead of `position` (seconds) and overall progress.
-#[tauri::command]
-fn buffer_status(state: State, id: String, position: f64) -> Value {
-    match state.library.downloaded_ahead(&id, position) {
-        Some((ahead, progress)) => json!({ "ahead": if ahead.is_finite() { ahead } else { 1e9 }, "progress": progress }),
-        None => json!({ "ahead": 0.0, "progress": 0.0 }),
-    }
+async fn buffer_status(state: State<'_>, id: String, position: f64) -> CmdResult<Value> {
+    let ahead = state.net.ready_ahead(&id, position).await;
+    Ok(json!({ "ahead": if ahead.is_finite() { ahead } else { 1e9 } }))
 }
 
 #[tauri::command]
@@ -313,7 +268,6 @@ pub fn run() {
             net.set_name(profile.display_name());
             net.set_avatar(&profile.avatar());
             let updater = start_updater(app, &dir, emit.clone(), net.clone())?;
-            remove_unused_videos(net.clone(), emit.clone());
             app.manage(Arc::new(AppState {
                 profile,
                 library,
@@ -338,8 +292,6 @@ pub fn run() {
             library_import,
             library_preview,
             library_delete,
-            ffmpeg_status,
-            ffmpeg_install,
             host_start,
             host_answer,
             join_session,
@@ -348,9 +300,8 @@ pub fn run() {
             partners_list,
             partner_forget,
             leave_session,
-            remote_library,
+            room_videos,
             room_members,
-            download_start,
             buffer_status,
             send_sync,
             voice_send,

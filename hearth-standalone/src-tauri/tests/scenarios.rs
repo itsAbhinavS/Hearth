@@ -597,14 +597,12 @@ async fn remembered_guest_rejoins_without_invite() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn downloads_refuse_bad_ids() {
+async fn streaming_refuses_bad_ids() {
     let (_host, guest, _) = joined_pair("ids").await;
-    for bad in ["../../secret", "", &"z".repeat(64)] {
-        assert!(guest.net.ensure_download(bad).await.is_err(), "{bad}");
+    for bad in ["../../secret", "", &"z".repeat(64), &"a".repeat(64)] {
+        assert!(guest.net.chunk(bad, 0).await.is_err(), "{bad}");
+        assert!(guest.net.poster(bad).await.is_none(), "{bad}");
     }
-    // A well-formed id the host doesn't have.
-    let e = guest.net.ensure_download(&"a".repeat(64)).await.unwrap_err().to_string();
-    assert!(e.contains("doesn't have this video"), "{e}");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 6)]

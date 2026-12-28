@@ -1675,7 +1675,6 @@ version = "0.2.1"
 dependencies = [
  "anyhow",
  "axum",
- "blake3",
  "bytes",
  "data-encoding",
  "futures-util",

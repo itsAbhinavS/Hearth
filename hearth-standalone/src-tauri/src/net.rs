@@ -3,12 +3,14 @@
 //! A room is the host plus up to MAX_PEOPLE - 1 guests, each on its own QUIC
 //! connection to the host (a star: guests never talk to each other directly). The
 //! host relays what everyone needs: the shared playback state, mic on/off messages
-//! and voice frames. Videos always come from the host.
+//! and voice frames. Videos come from whoever added them, straight from their file
+//! (see "videos" below): nobody downloads a copy.
 //!
 //! One QUIC connection per guest. The first bi-directional stream the guest opens
-//! is the control stream (hello, library, sync messages). Every other stream the
-//! guest opens is a single request (manifest, chunks, poster) answered by the host.
-//! QUIC streams don't block each other, so chunk downloads never delay sync messages.
+//! is the control stream (hello, library, sync messages). Every other stream is a
+//! single request (pieces of a video, a poster): guests ask the host, and the host
+//! asks a guest for pieces of that guest's video. QUIC streams don't block each
+//! other, so video never delays sync messages.
 //!
 //! The endpoint lives as long as the app and always has the same EndpointId (see
 //! partners.rs). Besides sessions it answers a tiny presence protocol, only for
@@ -51,7 +53,8 @@ use tokio::sync::{mpsc, oneshot, Notify};
 
 use crate::{
     invite::{self, Secret},
-    library::{Library, Manifest, MovieInfo, MovieSummary},
+    cache::Cache,
+    library::{Library, MovieInfo, MovieSummary, CHUNK_SIZE},
     partners::{self, Partner, Partners},
     Emit,
 };
@@ -62,8 +65,10 @@ pub const PRESENCE_ALPN: &[u8] = b"hearth/presence/1";
 /// 3: rooms with several guests (member lists, relayed voice with a speaker byte).
 /// 4: avatars, and renaming while in a room.
 /// 5: every video its own sub-room (the sync state lists every video that's on).
-const PROTOCOL_VERSION: u32 = 5;
-/// Most people in one room, the host included. Everyone downloads from the host,
+/// 6: Hearth Standalone: no downloads; guests share their own videos, streamed
+///    through the host from the owner's file.
+const PROTOCOL_VERSION: u32 = 6;
+/// Most people in one room, the host included. Every video passes through the host,
 /// so its upload is the limit: 4 guests streaming a ~5 Mbps video need ~20 Mbps up,
 /// which home fibre handles. More than that starts to stall on ordinary connections.
 pub const MAX_PEOPLE: usize = 5;
@@ -72,6 +77,13 @@ const MAX_FRAME: usize = 64 << 20;
 const MAX_CONTROL_FRAME: usize = 4 << 20;
 const WORKERS: usize = 4;
 const BATCH: u32 = 4;
+/// Pieces (MiB) kept coming ahead of the playhead of someone else's video:
+/// about 50 s of a 1080p video.
+const AHEAD: u32 = 32;
+/// Read-ahead stops when the player hasn't asked for anything for this long.
+const READ_AHEAD_IDLE_MS: u64 = 30_000;
+/// Most videos one guest can share.
+const MAX_SHARED: usize = 200;
 
 const PING_EVERY: Duration = Duration::from_secs(2);
 const DEAD_AFTER: Duration = Duration::from_secs(8);
@@ -101,6 +113,8 @@ enum Ctrl {
         trusted: bool,
     },
     Rejected { reason: String },
+    /// Host to guests: every video in the room, with whose it is.
+    /// Guest to host: the guest's own videos.
     Library { library: Vec<MovieSummary> },
     /// Host to guests: who's in the room, whenever that changes.
     Members { members: Vec<Member> },
@@ -114,7 +128,6 @@ enum Ctrl {
 #[derive(Serialize, Deserialize, Debug)]
 #[serde(tag = "t", rename_all = "camelCase")]
 enum Req {
-    Manifest { id: String },
     Chunks { id: String, start: u32, count: u32 },
     Thumb { id: String },
 }
@@ -182,6 +195,8 @@ struct Seat {
     slot: u8,
     peer: Option<Peer>,
     lost_at: Option<Instant>,
+    /// The guest's own videos, which the room can watch while they're connected.
+    videos: Vec<MovieSummary>,
 }
 
 impl Seat {
@@ -242,14 +257,12 @@ impl std::error::Error for Refused {}
 /// The user cancelled, or started something else meanwhile.
 pub const CANCELLED: &str = "Cancelled.";
 
-struct Download {
-    /// The connection its workers use. After a reconnect that one is dead, and a
-    /// new download (same file, same playhead) takes over.
-    conn_id: usize,
+/// Keeps the pieces ahead of the player coming, while someone else's video plays here.
+struct ReadAhead {
     playhead: AtomicU32,
-    busy: Mutex<HashSet<u32>>,
+    /// When the player last asked for a piece (ms).
+    last_used: AtomicU64,
     stop: AtomicBool,
-    last_emit: AtomicU64,
 }
 
 pub struct Net {
@@ -266,9 +279,14 @@ pub struct Net {
     /// Join requests on the host's screen, by token: (let them in, remember them).
     pending_join: Mutex<HashMap<u64, oneshot::Sender<(bool, bool)>>>,
     asks: AtomicU64,
-    downloads: Mutex<HashMap<String, Arc<Download>>>,
-    /// Videos this guest asked for, restarted after a reconnect.
-    wanted: Mutex<HashSet<String>>,
+    /// Read-ahead for videos playing here, by video id.
+    streams: Mutex<HashMap<String, Arc<ReadAhead>>>,
+    /// Pieces of other people's videos, in memory only.
+    cache: Cache,
+    /// Pieces on their way right now, so each is fetched once.
+    fetching: Mutex<HashSet<(String, u32)>>,
+    /// Other people's posters, in memory only.
+    posters: Mutex<HashMap<String, Bytes>>,
 }
 
 #[derive(Serialize, Debug)]
@@ -325,8 +343,10 @@ impl Net {
             epoch_changed: Notify::new(),
             pending_join: Mutex::new(HashMap::new()),
             asks: AtomicU64::new(0),
-            downloads: Mutex::new(HashMap::new()),
-            wanted: Mutex::new(HashSet::new()),
+            streams: Mutex::new(HashMap::new()),
+            cache: Cache::default(),
+            fetching: Mutex::new(HashSet::new()),
+            posters: Mutex::new(HashMap::new()),
         });
 
         let weak = Arc::downgrade(&net);
@@ -604,6 +624,8 @@ impl Net {
                             slot,
                             peer: Some(Peer { conn: conn.clone(), tx: tx.clone(), mute: mute.clone() }),
                             lost_at: None,
+                            // A returning guest sends their list again straight away.
+                            videos: vec![],
                         },
                     );
                     (my_name.clone(), slot)
@@ -613,7 +635,7 @@ impl Net {
                     return refuse(tx, &conn, format!("{} isn't hosting right now.", self.name())).await;
                 }
             };
-            let _ = tx.send(Ctrl::Welcome { host_name, library: self.library.shareable(), trusted });
+            let _ = tx.send(Ctrl::Welcome { host_name, library: self.room_library(&s), trusted });
             self.members_changed(&s);
             slot
         };
@@ -625,19 +647,8 @@ impl Net {
         (self.emit)("peer", json!({ "id": who.to_string(), "name": name, "online": true }));
         self.spawn_voice_reader(conn.clone(), epoch, Some(who));
 
-        // Requests from the guest (chunks, manifests, posters).
-        let net = self.clone();
-        let req_conn = conn.clone();
-        tokio::spawn(async move {
-            while let Ok((send, recv)) = req_conn.accept_bi().await {
-                let net = net.clone();
-                tokio::spawn(async move {
-                    if let Err(e) = net.serve_request(send, recv).await {
-                        tracing::debug!("request failed: {e:#}");
-                    }
-                });
-            }
-        });
+        // Requests from the guest (pieces of videos, posters).
+        self.serve_requests(conn.clone());
 
         // Control messages until they leave or the connection dies.
         let end = self.read_control(recv, &mute, Some(who)).await;
@@ -663,6 +674,8 @@ impl Net {
                     }
                 }
                 self.members_changed(&s);
+                // Their videos can't be watched while they're away.
+                self.room_library_changed(&s);
                 drop(s);
                 tracing::info!("{name} left ({end:?})");
                 (self.emit)("peer", json!({ "id": who.to_string(), "name": name, "online": false, "reconnecting": end == End::Lost }));
@@ -737,30 +750,21 @@ impl Net {
         self.members(&*self.session.lock().await)
     }
 
-    async fn serve_request(&self, mut send: SendStream, mut recv: RecvStream) -> Result<()> {
+    /// One request from the other side: pieces of a video in the room, or a poster.
+    async fn serve_request(self: &Arc<Self>, mut send: SendStream, mut recv: RecvStream) -> Result<()> {
         let req: Req = read_json(&mut recv, MAX_CONTROL_FRAME).await?;
-        let lib = self.library.clone();
-        // Ids come from the other computer: only ever look up videos we actually have.
-        let known = |id: &str| is_video_id(id) && lib.is_complete(id);
         match req {
-            Req::Manifest { id } => {
-                let m = if known(&id) { lib.manifest(&id) } else { None };
-                write_frame(&mut send, &serde_json::to_vec(&m)?).await?;
-            }
             Req::Thumb { id } => {
-                let bytes = if known(&id) { tokio::fs::read(lib.thumb_path(&id)).await.unwrap_or_default() } else { vec![] };
+                // Ids come from the other computer: only ever look up videos in the room.
+                let bytes = if is_video_id(&id) && self.video(&id).await.is_some() { self.poster(&id).await.unwrap_or_default() } else { Bytes::new() };
                 write_frame(&mut send, &bytes).await?;
             }
             Req::Chunks { id, start, count } => {
-                if !known(&id) {
-                    bail!("not a complete video");
+                if !is_video_id(&id) || self.video(&id).await.is_none() {
+                    bail!("not a video in this room");
                 }
-                // Someone in the room is watching it from this copy: it's in use.
-                lib.touch(&id);
                 for i in start..start.saturating_add(count.min(16)) {
-                    let lib = lib.clone();
-                    let id = id.clone();
-                    let data = tokio::task::spawn_blocking(move || lib.read_chunk(&id, i)).await??;
+                    let data = self.chunk(&id, i).await?;
                     throttle(data.len()).await;
                     write_frame(&mut send, &data).await?;
                 }
@@ -826,6 +830,8 @@ impl Net {
             };
         }
         self.spawn_voice_reader(link.peer.conn.clone(), epoch, None);
+        self.serve_requests(link.peer.conn.clone());
+        let _ = link.peer.tx.send(Ctrl::Library { library: self.library.shareable() });
         let net = self.clone();
         let host_name = link.host_name.clone();
         tokio::spawn(async move { net.guest_loop(host, host_name, epoch, link.peer, link.recv).await });
@@ -953,15 +959,10 @@ impl Net {
             }
             tracing::info!("back in {host_name}'s room");
             self.spawn_voice_reader(link.peer.conn.clone(), epoch, None);
+            self.serve_requests(link.peer.conn.clone());
+            let _ = link.peer.tx.send(Ctrl::Library { library: self.library.shareable() });
             (self.emit)("connection", json!({ "state": "connected" }));
             (self.emit)("remote-library-changed", json!({}));
-            // Pick up downloads where they stopped.
-            let wanted: Vec<String> = self.wanted.lock().unwrap().iter().cloned().collect();
-            for id in wanted {
-                if let Err(e) = self.ensure_download(&id).await {
-                    tracing::warn!("resuming download {id}: {e:#}");
-                }
-            }
             peer = link.peer;
             recv = link.recv;
         }
@@ -975,70 +976,296 @@ impl Net {
         (self.emit)("session-ended", json!({ "reason": reason }));
     }
 
-    /// The host's library as the guest sees it, with what they already have locally.
-    pub async fn remote_library(&self) -> Vec<MovieInfo> {
-        let s = self.session.lock().await;
-        let Session::Guest { remote, .. } = &*s else {
-            return vec![];
-        };
-        remote
-            .iter()
-            .map(|m| {
-                self.library.info(&m.id).unwrap_or(MovieInfo {
-                    id: m.id.clone(),
-                    title: m.title.clone(),
+    // ------------------------------------------------------------------ videos
+    //
+    // Nobody downloads anything. Every video stays in its owner's file; a piece is
+    // read from that file when someone in the room needs it. A guest asks the host;
+    // the host reads its own file, or asks the guest who has the video and passes the
+    // piece on (keeping it in memory for anyone else watching). The viewer keeps the
+    // pieces around the playhead in memory too (cache.rs), never on disk.
+
+    /// Everyone's videos in the room, with whose each is. Host: its own plus every
+    /// connected guest's. Guest: the list the host last sent.
+    fn room_library(&self, s: &Session) -> Vec<MovieSummary> {
+        match s {
+            Session::Hosting { seats, my_name, .. } => {
+                let me = self.endpoint.id().to_string();
+                let mut list: Vec<MovieSummary> =
+                    self.library.shareable().into_iter().map(|m| MovieSummary { owner: me.clone(), owner_name: my_name.clone(), ..m }).collect();
+                let mut guests: Vec<_> = connected(seats).collect();
+                guests.sort_by_key(|(id, _)| seats.get(*id).map(|st| st.slot));
+                for (id, _) in guests {
+                    let st = &seats[id];
+                    list.extend(st.videos.iter().map(|m| MovieSummary { owner: id.to_string(), owner_name: st.name.clone(), ..m.clone() }));
+                }
+                list
+            }
+            Session::Guest { remote, .. } => remote.clone(),
+            Session::Idle => vec![],
+        }
+    }
+
+    /// Host: send everyone the room's videos, and tell our own screen. Call with the
+    /// session locked, so lists go out in the order the changes happened.
+    fn room_library_changed(&self, s: &Session) {
+        let library = self.room_library(s);
+        if let Session::Hosting { seats, .. } = s {
+            for (_, p) in connected(seats) {
+                let _ = p.tx.send(Ctrl::Library { library: library.clone() });
+            }
+        }
+        self.forget_gone(&library);
+        (self.emit)("remote-library-changed", json!({}));
+    }
+
+    /// Videos that left the room stop playing at once: their pieces leave memory too.
+    fn forget_gone(&self, library: &[MovieSummary]) {
+        let keep: HashSet<String> = library.iter().map(|m| m.id.clone()).collect();
+        self.cache.keep_only(&keep);
+        self.posters.lock().unwrap().retain(|id, _| keep.contains(id));
+    }
+
+    /// The room's videos as the screen shows them. Your own say so (and where the file is).
+    pub async fn room_videos(&self) -> Vec<MovieInfo> {
+        let me = self.endpoint.id().to_string();
+        let list = self.room_library(&*self.session.lock().await);
+        list.into_iter()
+            .map(|m| match self.library.info(&m.id) {
+                Some(mine) if m.owner == me || m.owner.is_empty() => mine,
+                _ => MovieInfo {
+                    id: m.id,
+                    title: m.title,
                     size: m.size,
                     duration: m.duration,
-                    status: "missing",
-                    progress: 0.0,
-                    has_thumb: false,
-                })
+                    status: "ready",
+                    has_thumb: true,
+                    mine: false,
+                    owner_name: m.owner_name,
+                    path: String::new(),
+                },
             })
             .collect()
     }
 
-    /// Delete a video from this computer. A download of it stops first; a host's
-    /// guests see it leave the library. A guest can download it again later while
-    /// the host still has it.
+    /// One of the room's videos (anyone's), or one of your own outside a room.
+    pub async fn video(&self, id: &str) -> Option<MovieSummary> {
+        if let Some(m) = self.library.summary(id) {
+            return Some(m);
+        }
+        self.room_library(&*self.session.lock().await).into_iter().find(|m| m.id == id)
+    }
+
+    /// Forget one of your videos (the file stays where it is). The room sees it go.
     pub async fn delete_video(&self, id: &str) -> Result<()> {
-        if !is_video_id(id) {
+        if !is_video_id(id) || !self.library.remove(id)? {
             bail!("unknown video");
         }
-        self.wanted.lock().unwrap().remove(id);
-        if let Some(dl) = self.downloads.lock().unwrap().remove(id) {
-            dl.stop.store(true, Ordering::SeqCst);
-        }
-        self.library.delete(id)?;
         self.library_changed().await;
-        (self.emit)("download-progress", json!({ "id": id, "progress": 0.0, "done": false, "deleted": true }));
         Ok(())
     }
 
-    /// Delete every video nobody has opened for `max_age_secs` (28 days in the app),
-    /// except one that is downloading right now. Returns the titles removed.
-    pub async fn remove_unused(&self, max_age_secs: u64) -> Vec<String> {
-        let cutoff = crate::library::now_secs().saturating_sub(max_age_secs);
-        let mut removed = vec![];
-        for (id, title) in self.library.unused_since(cutoff) {
-            if self.downloads.lock().unwrap().contains_key(&id) {
-                continue;
-            }
-            match self.delete_video(&id).await {
-                Ok(()) => {
-                    tracing::info!("{id}: not opened for {} days, removed", max_age_secs / 86_400);
-                    removed.push(title);
+    /// Where to ask for a video someone else has: a guest asks the host; the host
+    /// asks the guest whose video it is.
+    async fn upstream(&self, id: &str) -> Result<Connection> {
+        let s = self.session.lock().await;
+        match &*s {
+            Session::Guest { peer: Some(p), .. } => Ok(p.conn.clone()),
+            Session::Guest { host_name, .. } => bail!("Reconnecting to {host_name}…"),
+            Session::Hosting { seats, .. } => {
+                for st in seats.values() {
+                    if st.videos.iter().any(|m| m.id == id) {
+                        return match &st.peer {
+                            Some(p) => Ok(p.conn.clone()),
+                            None => bail!("{} isn't connected right now, so their video can't play.", st.name),
+                        };
+                    }
                 }
-                Err(e) => tracing::warn!("{id}: couldn't remove an unused video: {e:#}"),
+                bail!("Nobody in the room has this video any more.")
             }
+            Session::Idle => bail!("Not in a room"),
         }
-        removed
     }
 
-    async fn guest_conn(&self) -> Option<Connection> {
-        match &*self.session.lock().await {
-            Session::Guest { peer: Some(p), .. } => Some(p.conn.clone()),
-            _ => None,
+    /// One piece of a video: from your own file, from memory, or from whoever has it.
+    pub async fn chunk(self: &Arc<Self>, id: &str, index: u32) -> Result<Bytes> {
+        if self.library.has(id) {
+            let lib = self.library.clone();
+            let id = id.to_string();
+            return Ok(Bytes::from(tokio::task::spawn_blocking(move || lib.read_chunk(&id, index)).await??));
         }
+        if self.video(id).await.is_none() {
+            bail!("This video isn't in the room any more.");
+        }
+        let mut rx = self.cache.subscribe();
+        // Other pieces landing wake us too, so wait for this one by time, not by wakes.
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+        let mut tries = 0;
+        loop {
+            if let Some(b) = self.cache.get(id, index) {
+                return Ok(b);
+            }
+            let busy = self.fetching.lock().unwrap().contains(&(id.to_string(), index));
+            if busy {
+                // Already on its way (read-ahead or another viewer): wait for it to land.
+                tokio::time::timeout_at(deadline, rx.changed()).await.context("the video stopped coming")??;
+                continue;
+            }
+            tries += 1;
+            if tries > 3 {
+                bail!("couldn't get that part of the video");
+            }
+            self.fetch_from(id, index, BATCH).await?;
+        }
+    }
+
+    /// Fetch up to `max` pieces in a row from `start` that nobody has or is fetching,
+    /// into memory.
+    async fn fetch_from(&self, id: &str, start: u32, max: u32) -> Result<()> {
+        let m = self.video(id).await.context("This video isn't in the room any more.")?;
+        let total = m.size.div_ceil(CHUNK_SIZE) as u32;
+        if start >= total {
+            bail!("past the end of the video");
+        }
+        let count = {
+            let mut f = self.fetching.lock().unwrap();
+            let mut n = 0;
+            while n < max && start + n < total && !self.cache.has(id, start + n) && !f.contains(&(id.to_string(), start + n)) {
+                f.insert((id.to_string(), start + n));
+                n += 1;
+            }
+            n
+        };
+        if count == 0 {
+            return Ok(());
+        }
+        let res = async {
+            let conn = self.upstream(id).await?;
+            let (_s, mut recv) = Self::request(&conn, &Req::Chunks { id: id.to_string(), start, count }).await?;
+            for i in start..start + count {
+                let data = tokio::time::timeout(Duration::from_secs(30), read_frame(&mut recv, MAX_FRAME)).await.context("the video stopped coming")??;
+                let expected = (m.size - i as u64 * CHUNK_SIZE).min(CHUNK_SIZE);
+                if data.len() as u64 != expected {
+                    bail!("piece {i} came back the wrong size");
+                }
+                self.fetching.lock().unwrap().remove(&(id.to_string(), i));
+                self.cache.put(id, i, Bytes::from(data));
+            }
+            anyhow::Ok(())
+        }
+        .await;
+        {
+            let mut f = self.fetching.lock().unwrap();
+            for i in start..start + count {
+                f.remove(&(id.to_string(), i));
+            }
+        }
+        // Wake anyone waiting on these pieces, even when they didn't come.
+        self.cache.nudge();
+        res
+    }
+
+    /// The player is reading from piece `index` of someone else's video: keep the
+    /// next AHEAD pieces coming, so it plays without stalls.
+    pub fn watching(self: &Arc<Self>, id: &str, index: u32) {
+        if self.library.has(id) {
+            return;
+        }
+        let mut map = self.streams.lock().unwrap();
+        if let Some(st) = map.get(id) {
+            if !st.stop.load(Ordering::SeqCst) {
+                st.playhead.store(index, Ordering::SeqCst);
+                st.last_used.store(now_ms(), Ordering::SeqCst);
+                return;
+            }
+        }
+        let st = Arc::new(ReadAhead { playhead: AtomicU32::new(index), last_used: AtomicU64::new(now_ms()), stop: AtomicBool::new(false) });
+        map.insert(id.to_string(), st.clone());
+        drop(map);
+        let epoch = self.epoch();
+        for _ in 0..WORKERS {
+            let net = self.clone();
+            let id = id.to_string();
+            let st = st.clone();
+            tokio::spawn(async move { net.read_ahead(&id, &st, epoch).await });
+        }
+    }
+
+    async fn read_ahead(&self, id: &str, st: &ReadAhead, epoch: u64) {
+        let mut failures = 0u32;
+        loop {
+            let idle = now_ms().saturating_sub(st.last_used.load(Ordering::SeqCst)) > READ_AHEAD_IDLE_MS;
+            if st.stop.load(Ordering::SeqCst) || self.epoch() != epoch || idle {
+                st.stop.store(true, Ordering::SeqCst);
+                return;
+            }
+            let Some(m) = self.video(id).await else {
+                st.stop.store(true, Ordering::SeqCst);
+                return;
+            };
+            let total = m.size.div_ceil(CHUNK_SIZE) as u32;
+            let from = st.playhead.load(Ordering::SeqCst);
+            let next = {
+                let f = self.fetching.lock().unwrap();
+                (from..(from + AHEAD).min(total)).find(|i| !self.cache.has(id, *i) && !f.contains(&(id.to_string(), *i)))
+            };
+            let Some(start) = next else {
+                tokio::time::sleep(Duration::from_millis(150)).await;
+                continue;
+            };
+            match self.fetch_from(id, start, BATCH).await {
+                Ok(()) => failures = 0,
+                Err(e) => {
+                    failures += 1;
+                    tracing::debug!("read-ahead {start}: {e:#}");
+                    // Back off a little more each time, so a broken connection isn't hammered.
+                    tokio::time::sleep(Duration::from_millis(400 * u64::from(failures.min(8)))).await;
+                }
+            }
+        }
+    }
+
+    /// Seconds of video ready to play from `position` without waiting, for the shared
+    /// loading screen. Your own video is always ready.
+    pub async fn ready_ahead(&self, id: &str, position: f64) -> f64 {
+        if self.library.has(id) {
+            return f64::INFINITY;
+        }
+        let Some(m) = self.video(id).await else { return 0.0 };
+        if m.duration <= 0.0 {
+            return 0.0;
+        }
+        let bytes_per_sec = m.size as f64 / m.duration;
+        let start_byte = (position.max(0.0) * bytes_per_sec) as u64;
+        let first = (start_byte / CHUNK_SIZE) as u32;
+        let total = m.size.div_ceil(CHUNK_SIZE) as u32;
+        let run = self.cache.run_from(id, first, total.saturating_sub(first));
+        if first + run >= total {
+            return f64::INFINITY;
+        }
+        ((first + run) as u64 * CHUNK_SIZE).saturating_sub(start_byte) as f64 / bytes_per_sec
+    }
+
+    /// A video's poster: yours from disk, anyone else's from whoever has it (kept in memory).
+    pub async fn poster(self: &Arc<Self>, id: &str) -> Option<Bytes> {
+        if self.library.has(id) {
+            return tokio::fs::read(self.library.poster_path(id)).await.ok().map(Bytes::from);
+        }
+        if let Some(b) = self.posters.lock().unwrap().get(id) {
+            return Some(b.clone());
+        }
+        let conn = self.upstream(id).await.ok()?;
+        let (_s, mut recv) = Self::request(&conn, &Req::Thumb { id: id.to_string() }).await.ok()?;
+        let bytes = tokio::time::timeout(Duration::from_secs(15), read_frame(&mut recv, MAX_CONTROL_FRAME)).await.ok()?.ok()?;
+        if bytes.is_empty() {
+            return None;
+        }
+        let b = Bytes::from(bytes);
+        let mut posters = self.posters.lock().unwrap();
+        if posters.len() > 200 {
+            posters.clear();
+        }
+        posters.insert(id.to_string(), b.clone());
+        Some(b)
     }
 
     async fn request(conn: &Connection, req: &Req) -> Result<(SendStream, RecvStream)> {
@@ -1048,171 +1275,20 @@ impl Net {
         Ok((send, recv))
     }
 
-    /// Start (or keep going) downloading a video from the host. Safe to call repeatedly.
-    pub async fn ensure_download(self: &Arc<Self>, id: &str) -> Result<()> {
-        if !is_video_id(id) {
-            bail!("unknown video");
-        }
-        if self.library.is_complete(id) {
-            return Ok(());
-        }
-        if !matches!(&*self.session.lock().await, Session::Guest { .. }) {
-            bail!("Not connected to the host");
-        }
-        self.wanted.lock().unwrap().insert(id.to_string());
-        // While reconnecting this waits: the download restarts once we're back in.
-        let Some(conn) = self.guest_conn().await else { return Ok(()) };
-        if self.downloads.lock().unwrap().get(id).is_some_and(|d| d.conn_id == conn.stable_id()) {
-            return Ok(());
-        }
-
-        if !self.library.has(id) {
-            let (_s, mut recv) = Self::request(&conn, &Req::Manifest { id: id.to_string() }).await?;
-            let m: Option<Manifest> = serde_json::from_slice(&read_frame(&mut recv, MAX_CONTROL_FRAME).await?)?;
-            let m = m.context("The host doesn't have this video any more")?;
-            if m.id != id {
-                bail!("host sent the wrong manifest");
-            }
-            self.library.create_partial(m)?;
-            if let Ok((_s, mut recv)) = Self::request(&conn, &Req::Thumb { id: id.to_string() }).await {
-                if let Ok(bytes) = read_frame(&mut recv, MAX_CONTROL_FRAME).await {
-                    let _ = self.library.save_thumb(id, &bytes);
-                }
-            }
-        }
-
-        let dl = {
-            let mut map = self.downloads.lock().unwrap();
-            let mut playhead = 0;
-            if let Some(old) = map.get(id) {
-                if old.conn_id == conn.stable_id() {
-                    return Ok(());
-                }
-                // Left over from before a reconnect: stop it and carry on from its playhead.
-                old.stop.store(true, Ordering::SeqCst);
-                playhead = old.playhead.load(Ordering::SeqCst);
-            }
-            let dl = Arc::new(Download {
-                conn_id: conn.stable_id(),
-                playhead: AtomicU32::new(playhead),
-                busy: Mutex::new(HashSet::new()),
-                stop: AtomicBool::new(false),
-                last_emit: AtomicU64::new(0),
-            });
-            map.insert(id.to_string(), dl.clone());
-            dl
-        };
-
-        let remaining = Arc::new(AtomicU32::new(WORKERS as u32));
-        for _ in 0..WORKERS {
-            let net = self.clone();
-            let id = id.to_string();
-            let dl = dl.clone();
-            let conn = conn.clone();
-            let remaining = remaining.clone();
-            tokio::spawn(async move {
-                net.download_worker(&id, &dl, &conn).await;
-                if remaining.fetch_sub(1, Ordering::SeqCst) == 1 {
-                    {
-                        let mut map = net.downloads.lock().unwrap();
-                        if map.get(&id).is_some_and(|d| Arc::ptr_eq(d, &dl)) {
-                            map.remove(&id);
-                        }
+    /// Answer requests the other side opens on `conn` (pieces and posters), for as
+    /// long as it's open. The host serves its guests; a guest serves the host.
+    fn serve_requests(self: &Arc<Self>, conn: Connection) {
+        let net = self.clone();
+        tokio::spawn(async move {
+            while let Ok((send, recv)) = conn.accept_bi().await {
+                let net = net.clone();
+                tokio::spawn(async move {
+                    if let Err(e) = net.serve_request(send, recv).await {
+                        tracing::debug!("request failed: {e:#}");
                     }
-                    if net.library.is_complete(&id) {
-                        net.wanted.lock().unwrap().remove(&id);
-                        let lib = net.library.clone();
-                        let id2 = id.clone();
-                        let ok = tokio::task::spawn_blocking(move || lib.verify_full(&id2)).await.ok().and_then(|r| r.ok());
-                        tracing::info!("download of {id} finished, verified: {ok:?}");
-                    }
-                    net.emit_progress(&id, true);
-                }
-            });
-        }
-        Ok(())
-    }
-
-    async fn download_worker(&self, id: &str, dl: &Download, conn: &Connection) {
-        let mut failures = 0u32;
-        loop {
-            if dl.stop.load(Ordering::SeqCst) || conn.close_reason().is_some() {
-                return;
+                });
             }
-            let pick = {
-                let mut busy = dl.busy.lock().unwrap();
-                let pick = self.library.next_missing(id, dl.playhead.load(Ordering::SeqCst), &busy, BATCH);
-                if let Some((start, count)) = pick {
-                    busy.extend(start..start + count);
-                }
-                pick
-            };
-            let Some((start, count)) = pick else {
-                if self.library.is_complete(id) || !self.library.has(id) {
-                    return;
-                }
-                // Everything left is being fetched by another worker.
-                tokio::time::sleep(Duration::from_millis(100)).await;
-                continue;
-            };
-
-            let res = self.fetch_chunks(id, start, count, conn).await;
-            dl.busy.lock().unwrap().retain(|i| *i < start || *i >= start + count);
-            match res {
-                Ok(()) => failures = 0,
-                Err(e) => {
-                    failures += 1;
-                    tracing::debug!("chunks {start}+{count} failed: {e:#}");
-                    // Back off a little more each time, so a broken host isn't hammered.
-                    tokio::time::sleep(Duration::from_millis(500 * u64::from(failures.min(8)))).await;
-                }
-            }
-            self.emit_progress_throttled(id, dl);
-        }
-    }
-
-    async fn fetch_chunks(&self, id: &str, start: u32, count: u32, conn: &Connection) -> Result<()> {
-        let (_s, mut recv) = Self::request(
-            conn,
-            &Req::Chunks {
-                id: id.to_string(),
-                start,
-                count,
-            },
-        )
-        .await?;
-        for i in start..start + count {
-            let data = tokio::time::timeout(Duration::from_secs(30), read_frame(&mut recv, MAX_FRAME))
-                .await
-                .context("chunk timed out")??;
-            let lib = self.library.clone();
-            let id = id.to_string();
-            // write_chunk checks the chunk's hash, so a bad or stale chunk is never kept.
-            tokio::task::spawn_blocking(move || lib.write_chunk(&id, i, &data)).await??;
-        }
-        Ok(())
-    }
-
-    /// The player is waiting on this chunk: download from here first.
-    pub fn set_playhead(&self, id: &str, chunk: u32) {
-        if let Some(dl) = self.downloads.lock().unwrap().get(id) {
-            dl.playhead.store(chunk, Ordering::SeqCst);
-        }
-    }
-
-    fn emit_progress_throttled(&self, id: &str, dl: &Download) {
-        let now = now_ms();
-        let last = dl.last_emit.load(Ordering::SeqCst);
-        if now.saturating_sub(last) >= 400 {
-            dl.last_emit.store(now, Ordering::SeqCst);
-            self.emit_progress(id, false);
-        }
-    }
-
-    fn emit_progress(&self, id: &str, finished: bool) {
-        if let Some(info) = self.library.info(id) {
-            (self.emit)("download-progress", json!({ "id": id, "progress": info.progress, "status": info.status, "finished": finished }));
-        }
+        });
     }
 
     // ------------------------------------------------------------------ voice
@@ -1323,14 +1399,16 @@ impl Net {
         Ok(())
     }
 
-    /// Host only: tell the guests the library changed (after an import).
+    /// Your videos changed (added or removed). Host: everyone gets the room's new
+    /// list. Guest: the host gets ours, and passes it on.
     pub async fn library_changed(&self) {
         let s = self.session.lock().await;
-        if let Session::Hosting { seats, .. } = &*s {
-            let library = self.library.shareable();
-            for (_, p) in connected(seats) {
-                let _ = p.tx.send(Ctrl::Library { library: library.clone() });
+        match &*s {
+            Session::Hosting { .. } => self.room_library_changed(&s),
+            Session::Guest { peer: Some(p), .. } => {
+                let _ = p.tx.send(Ctrl::Library { library: self.library.shareable() });
             }
+            _ => {}
         }
     }
 
@@ -1418,12 +1496,45 @@ impl Net {
                         self.partners.update_name(&who, &clean_name(&name));
                     }
                 }
-                Ctrl::Library { library } => {
-                    if let Session::Guest { remote, .. } = &mut *self.session.lock().await {
-                        *remote = library;
+                Ctrl::Library { library } => match from {
+                    // A guest's own videos: checked, then the whole room hears about them.
+                    Some(who) => {
+                        let videos: Vec<MovieSummary> = library
+                            .into_iter()
+                            .filter(|m| is_video_id(&m.id) && m.size > 0)
+                            .take(MAX_SHARED)
+                            .map(|m| MovieSummary {
+                                title: crate::library::clean_title(&m.title),
+                                duration: if m.duration.is_finite() && m.duration > 0.0 { m.duration } else { 0.0 },
+                                mime: clean_mime(&m.mime),
+                                owner: String::new(),
+                                owner_name: String::new(),
+                                ..m
+                            })
+                            .collect();
+                        let mut s = self.session.lock().await;
+                        if let Session::Hosting { seats, .. } = &mut *s {
+                            if let Some(st) = seats.get_mut(&who) {
+                                st.videos = videos;
+                            }
+                        }
+                        self.room_library_changed(&s);
                     }
-                    (self.emit)("remote-library-changed", json!({}));
-                }
+                    // The room's videos, from the host.
+                    None => {
+                        let library: Vec<MovieSummary> = library
+                            .into_iter()
+                            .filter(|m| is_video_id(&m.id) && m.size > 0)
+                            .take(MAX_SHARED * MAX_PEOPLE)
+                            .map(|m| MovieSummary { title: crate::library::clean_title(&m.title), owner_name: clean_name(&m.owner_name), mime: clean_mime(&m.mime), ..m })
+                            .collect();
+                        self.forget_gone(&library);
+                        if let Session::Guest { remote, .. } = &mut *self.session.lock().await {
+                            *remote = library;
+                        }
+                        (self.emit)("remote-library-changed", json!({}));
+                    }
+                },
                 Ctrl::Bye => return End::Bye,
                 _ => {}
             }
@@ -1436,13 +1547,15 @@ impl Net {
             let _ = tx.send((false, false));
         }
         {
-            let mut map = self.downloads.lock().unwrap();
-            for dl in map.values() {
-                dl.stop.store(true, Ordering::SeqCst);
+            let mut map = self.streams.lock().unwrap();
+            for st in map.values() {
+                st.stop.store(true, Ordering::SeqCst);
             }
             map.clear();
         }
-        self.wanted.lock().unwrap().clear();
+        // Nothing of anyone else's video stays behind, not even in memory.
+        self.cache.clear();
+        self.posters.lock().unwrap().clear();
         let old = std::mem::replace(&mut *self.session.lock().await, Session::Idle);
         let peers: Vec<Peer> = match old {
             Session::Idle => return,
@@ -1656,6 +1769,14 @@ pub fn clean_avatar(avatar: &str) -> String {
 }
 
 /// A video id is the BLAKE3 hash of the file as hex. Anything else never touches the disk.
+/// What the player may be told a video is.
+fn clean_mime(mime: &str) -> String {
+    match mime {
+        "video/webm" | "video/x-matroska" | "video/ogg" | "video/quicktime" => mime.into(),
+        _ => "video/mp4".into(),
+    }
+}
+
 fn is_video_id(id: &str) -> bool {
     id.len() == 64 && id.bytes().all(|b| b.is_ascii_hexdigit())
 }
