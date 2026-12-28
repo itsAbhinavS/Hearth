@@ -87,10 +87,13 @@ function network() {
     "(echo | toybox nc -w 4 10.0.2.2 22 && echo tcp-to-host-ok) 2>&1 | tail -1",
   ]) log(`$ ${cmd}\n${sh(cmd)}`);
 }
+// The emulator often starts with Wi-Fi off, and its DNS is flaky on GitHub's machines:
+// Wi-Fi only, plain DNS (no Private DNS probing), and Wi-Fi restarted while lookups fail.
+sh("settings put global private_dns_mode off");
+sh("svc data disable");
 sh("svc wifi enable");
-sh("svc data enable");
 {
-  const end = Date.now() + 120_000;
+  const end = Date.now() + 240_000;
   let online = false;
   let next = 0;
   while (!online && Date.now() < end) {
@@ -100,7 +103,13 @@ sh("svc data enable");
     } catch {
       if (Date.now() > next) {
         network();
-        next = Date.now() + 40_000;
+        if (next) {
+          sh("svc wifi disable");
+          await sleep(2000);
+          sh("svc wifi enable");
+          log("restarted Wi-Fi");
+        }
+        next = Date.now() + 30_000;
       }
       await sleep(3000);
     }

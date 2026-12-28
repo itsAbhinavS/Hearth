@@ -195,7 +195,7 @@ jobs:
       - name: DNS for the emulator
         run: |
           UP=$(resolvectl status 2>/dev/null | awk '/DNS Servers:/ {print $3; exit}') || true
-          echo "EMU_DNS=${UP:+$UP,}8.8.8.8" >> "$GITHUB_ENV"
+          echo "EMU_DNS=8.8.8.8,1.1.1.1${UP:+,$UP}" >> "$GITHUB_ENV"
           echo "upstream DNS: ${UP:-none found}"
 
       - name: Enable KVM
