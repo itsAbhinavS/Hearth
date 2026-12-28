@@ -52,12 +52,11 @@ const handlers: Record<string, (args: Record<string, unknown>) => unknown> = {
   },
   stream_base: () => "",
   library_list: () => [],
-  remote_library: () => [],
+  room_videos: () => [],
   partners_list: () => [],
   partners_status: () => [],
   partner_forget: () => undefined,
   leave_session: () => undefined,
-  ffmpeg_status: () => false,
   update_status: () => ({
     phase: "current",
     current: "web",

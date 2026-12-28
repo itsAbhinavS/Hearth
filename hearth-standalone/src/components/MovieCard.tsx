@@ -21,11 +21,16 @@ export function fmtDuration(sec: number) {
   return h ? `${h}h ${m}m` : `${m}m`;
 }
 
+/** Yours, someone else's, or yours but the file isn't where it was. */
 export function StatusTag({ movie }: { movie: MovieInfo }) {
-  if (movie.status === "ready") return <span className="tag ready">Ready</span>;
-  if (movie.status === "partial")
-    return <span className="tag partial">Partial {Math.floor(movie.progress * 100)}%</span>;
-  return <span className="tag missing">Not downloaded</span>;
+  if (!movie.mine) return <span className="tag partial clip">{movie.ownerName ? `${movie.ownerName}'s` : "Shared"}</span>;
+  if (movie.status === "missing")
+    return (
+      <span className="tag missing" title={`Not at ${movie.path} any more. Add it again from where it is now.`}>
+        File missing
+      </span>
+    );
+  return <span className="tag ready">Yours</span>;
 }
 
 type Props = {
@@ -34,7 +39,7 @@ type Props = {
   /** People watching it right now (in a room); clicking the card walks in. */
   watchers?: Member[];
   onClick?: () => void;
-  /** Delete this computer's copy. Shown as a bin on hover; a string means it can't be deleted now, and why. */
+  /** Remove one of your videos from Hearth (the file stays). Shown as a bin on hover; a string means it can't be removed now, and why. */
   onDelete?: (() => void) | string;
 };
 
@@ -45,7 +50,12 @@ export default function MovieCard({ movie, base, watchers, onClick, onDelete }: 
     <div className={`card ${onClick ? "playable" : ""}`} onClick={onClick}>
       <div className="card-pic">
         {movie.hasThumb && base ? (
-          <img src={`${base}/thumb/${movie.id}`} alt="" draggable={false} />
+          <img
+            src={`${base}/thumb/${movie.id}`}
+            alt=""
+            draggable={false}
+            onError={(e) => ((e.target as HTMLImageElement).style.visibility = "hidden")}
+          />
         ) : (
           <div className="poster-fallback">
             <span className="clip">{movie.title}</span>
@@ -66,7 +76,7 @@ export default function MovieCard({ movie, base, watchers, onClick, onDelete }: 
         <button
           className="card-delete"
           aria-disabled={typeof onDelete === "string"}
-          title={typeof onDelete === "string" ? onDelete : "Delete from this computer"}
+          title={typeof onDelete === "string" ? onDelete : "Remove from Hearth (the file stays where it is)"}
           onClick={(e) => {
             e.stopPropagation();
             if (typeof onDelete === "function") onDelete();
@@ -88,7 +98,6 @@ export default function MovieCard({ movie, base, watchers, onClick, onDelete }: 
           <span>{fmtSize(movie.size)}</span>
         </div>
       </div>
-      {movie.status === "partial" && <div className="bar" style={{ width: `${movie.progress * 100}%` }} />}
     </div>
   );
 }

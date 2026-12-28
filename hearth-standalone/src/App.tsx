@@ -84,7 +84,7 @@ export default function App() {
     wasJoinable.current[st.id] = joinable;
   }, []);
   const refreshRemote = useCallback(() => {
-    if (sessionRef.current?.role === "guest") api.remoteLibrary().then(setRemote);
+    if (sessionRef.current) api.roomVideos().then(setRemote);
   }, []);
 
   useEffect(() => {
@@ -101,7 +101,6 @@ export default function App() {
       }
     });
 
-    let lastRefresh = 0;
     const subs = [
       on<{ id: number; name: string }>("join-request", (p) =>
         setJoinRequests((q) => (q.some((r) => r.id === p.id) ? q : [...q, p])),
@@ -147,25 +146,9 @@ export default function App() {
         setNotice(p.reason);
         refreshLibrary();
       }),
-      on<{ titles: string[]; days: number }>("library-expired", (p) => {
-        // Videos nobody opened for 28 days, removed by Hearth itself.
-        const n = p.titles.length;
-        const what = n === 1 ? shortTitle(p.titles[0]) : `${n} videos`;
-        setNotice(`Removed ${what} from this computer: not opened for ${p.days} days.`);
-        refreshLibrary();
-        refreshRemote();
-      }),
       on("remote-library-changed", () => refreshRemote()),
       on("partners-changed", () => loadPartners()),
       on<PartnerStatus>("partner-presence", (st) => partnerSeen(st)),
-      on<{ finished: boolean }>("download-progress", (p) => {
-        const now = Date.now();
-        if (p.finished || now - lastRefresh > 1000) {
-          lastRefresh = now;
-          refreshRemote();
-          refreshLibrary();
-        }
-      }),
     ];
     // Last line of defence: an error nobody caught shows up as a message instead of
     // silently breaking a button.
@@ -290,6 +273,7 @@ export default function App() {
     setSession(s);
     startSync("host");
     setScreen("room");
+    api.roomVideos().then(setRemote);
     loadMembers();
   }
 
@@ -302,7 +286,7 @@ export default function App() {
     setSession(s);
     startSync("guest");
     setScreen("room");
-    api.remoteLibrary().then(setRemote);
+    api.roomVideos().then(setRemote);
     loadMembers();
   }
 
@@ -314,14 +298,14 @@ export default function App() {
     refreshLibrary();
   }
 
-  const roomMovies = session?.role === "host" ? library.filter((m) => m.status === "ready") : remote;
+  /** Everyone's videos in the room, yours included. */
+  const roomMovies = session ? remote : [];
 
   /** Start a video, or walk into it if someone is already watching it. */
   function pick(m: MovieInfo) {
     if (!ctrl) return;
     ctrl.open(m);
     setPlaying(m);
-    if (session?.role === "guest" && m.status !== "ready") api.download(m.id).catch((e) => setNotice(errText(e)));
   }
 
   /** Out of this video; anyone else in it carries on. */
@@ -334,7 +318,7 @@ export default function App() {
 
   const movieOf = (v: Model) =>
     roomMovies.find((m) => m.id === v.movieId) ??
-    ({ id: v.movieId!, title: v.title, duration: v.duration, size: 0, status: "missing", progress: 0, hasThumb: false } as MovieInfo);
+    ({ id: v.movieId!, title: v.title, duration: v.duration, size: 0, status: "ready", hasThumb: false, mine: false, ownerName: "", path: "" } as MovieInfo);
   // "Meera started Ember. Watch together?" for someone who's watching nothing.
   const myId = ctrl?.myId ?? "";
   const asked = !playing ? roomState?.videos.find((v) => v.invited.includes(myId) && !dismissed.includes(v.movieId!)) : undefined;
@@ -373,7 +357,10 @@ export default function App() {
           partnerNames={partners.map((p) => p.name)}
           onPick={pick}
           onDelete={setDeleting}
-          onImported={refreshLibrary}
+          onImported={() => {
+            refreshLibrary();
+            refreshRemote();
+          }}
           onLeave={leave}
           onProfile={() => setProfileOpen(true)}
         />
@@ -488,11 +475,9 @@ export default function App() {
         <DeleteModal
           movie={deleting}
           note={
-            session?.role === "guest"
-              ? `This removes your copy from this computer. While ${session.hostName} still has it, you can download it again.`
-              : session
-                ? "This removes it from this computer. Anyone in the room who hasn't downloaded it can't watch it from you any more."
-                : "This removes it from this computer. Anyone who has their own copy keeps it."
+            session
+              ? "Hearth forgets it and the room can't watch it any more. The file stays where it is on your computer."
+              : "Hearth forgets it. The file stays where it is on your computer."
           }
           onCancel={() => setDeleting(null)}
           onDone={() => {

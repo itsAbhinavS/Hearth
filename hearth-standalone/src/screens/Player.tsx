@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api, Member, MovieInfo } from "../api";
-import { Model, OWN_LINK, RoomState, SyncController } from "../sync";
+import { HIGH_WATER, Model, OWN_LINK, RoomState, SyncController } from "../sync";
 import type { VoiceController } from "../voice";
 import VoiceButton from "../components/VoiceButton";
 import People from "../components/People";
@@ -47,7 +47,6 @@ export default function Player({ movie, base, ctrl, voice, roomState, members, y
   const [model, setModel] = useState<Model>(ctrl.model);
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(movie.duration);
-  const [progress, setProgress] = useState(movie.status === "ready" ? 1 : movie.progress);
   const [stalled, setStalled] = useState(true);
   const [needsClick, setNeedsClick] = useState(false);
   const [idle, setIdle] = useState(false);
@@ -80,13 +79,10 @@ export default function Player({ movie, base, ctrl, voice, roomState, members, y
       const v = video.current;
       const pos = v ? v.currentTime : 0;
       let ahead = 0;
-      let prog = 0;
       try {
-        const b = await api.bufferStatus(movie.id, pos);
-        ahead = b.ahead;
-        prog = b.progress;
+        ahead = (await api.bufferStatus(movie.id, pos)).ahead;
       } catch {
-        /* not in the library yet */
+        /* not in the room any more */
       }
       if (v) {
         for (let i = 0; i < v.buffered.length; i++) {
@@ -94,7 +90,8 @@ export default function Player({ movie, base, ctrl, voice, roomState, members, y
         }
       }
       if (!alive) return;
-      setProgress(prog);
+      // The shared loading screen's percentage: how much of what it waits for is here.
+      const prog = Math.min(1, ahead / HIGH_WATER);
       ctrl.setLocal({ inPlayer: true, movieId: movie.id, ahead, progress: prog });
     };
     report();
@@ -200,7 +197,7 @@ export default function Player({ movie, base, ctrl, voice, roomState, members, y
   } else if (model.waiting && model.waitReason === "loading") {
     wait =
       waitingForMe
-        ? { msg: `Loading from ${hostName}'s device…`, sub: "Please wait, everyone starts together.", pct }
+        ? { msg: `Loading from ${movie.ownerName || hostName}'s computer…`, sub: "Please wait, everyone starts together.", pct }
         : { msg: `${model.waitName} is still loading…`, sub: "Please wait patiently, it'll start for everyone.", pct };
   } else if (model.waiting && model.waitReason === "reconnecting") {
     wait =
@@ -305,7 +302,6 @@ export default function Player({ movie, base, ctrl, voice, roomState, members, y
 
       <div className="player-bottom">
         <div className="seek" onClick={seekClick}>
-          <div className="loaded" style={{ width: `${progress * 100}%` }} />
           <div className="played" style={{ width: `${(shown / dur) * 100}%` }} />
           <div className="knob" style={{ left: `${(shown / dur) * 100}%` }} />
         </div>
@@ -337,7 +333,6 @@ export default function Player({ movie, base, ctrl, voice, roomState, members, y
             {fmt(shown)} / {fmt(dur)}
           </span>
           <span className="spacer" />
-          {progress < 1 && <span className="time">Downloaded {Math.floor(progress * 100)}%</span>}
           <button className="icon-btn fullscreen-btn" onClick={toggleFullscreen} title={fullscreen ? "Exit full screen (F)" : "Full screen (F)"}>
             {fullscreen ? <ArrowsInSimple /> : <ArrowsOutSimple />}
           </button>

@@ -69,10 +69,10 @@ export default function Room({ me, session, voice, partnerNames, base, movies, w
 
   let line: string;
   if (!isHost) {
-    line = "Pick a video. It plays while it downloads, and stays on your computer for next time.";
+    line = "Pick a video: it streams from whoever added it, nothing is downloaded. Add your own and everyone here can watch it too.";
   } else if (guests.length) {
     const here = listNames(guests.map((g) => g.name));
-    line = `${here} ${guests.length === 1 ? "is" : "are"} here and can see your library. Pick something to watch together.`;
+    line = `${here} ${guests.length === 1 ? "is" : "are"} here. Everyone's videos are below, streamed from whoever added them. Pick something to watch together.`;
     if (full) line += ` The room is full (${session.max} people).`;
   } else if (partnerNames.length) {
     line = `${listNames(partnerNames)} can join straight from their Home screen. For anyone else, copy the invite and send it to them.`;
@@ -129,10 +129,10 @@ export default function Room({ me, session, voice, partnerNames, base, movies, w
       </section>
 
       <section className="library-panel">
-        <h2 className="row-title">{isHost ? "Our library" : `${session.hostName}'s library`}</h2>
+        <h2 className="row-title">Everyone's videos</h2>
         <div className="library-scroll" ref={shelf}>
           <div className="row">
-            {isHost && <ImportZone onImported={onImported} />}
+            <ImportZone onImported={onImported} />
             {movies.map((m) => (
               <MovieCard
                 key={m.id}
@@ -141,17 +141,17 @@ export default function Room({ me, session, voice, partnerNames, base, movies, w
                 watchers={watchers[m.id]}
                 onClick={() => onPick(m)}
                 onDelete={
-                  // A guest can only delete their own copy; the host can't pull a video out from under people watching it.
-                  !isHost && m.status === "missing"
+                  // Only your own; never from under people watching it.
+                  !m.mine
                     ? undefined
-                    : isHost && watchers[m.id]?.length
-                      ? `${listNames(watchers[m.id].map((w) => w.name))} ${watchers[m.id].length === 1 ? "is" : "are"} watching it. Delete it when they're done.`
+                    : watchers[m.id]?.length
+                      ? `${listNames(watchers[m.id].map((w) => w.name))} ${watchers[m.id].length === 1 ? "is" : "are"} watching it. Remove it when they're done.`
                       : () => onDelete(m)
                 }
               />
             ))}
           </div>
-          {!isHost && movies.length === 0 && <p className="empty">{session.hostName} hasn't added any videos yet.</p>}
+          {movies.length === 0 && <p className="empty">No videos yet. Add one and everyone here can watch it.</p>}
         </div>
       </section>
       {/* Outside the panel: its backdrop blur would otherwise pin the fixed scrollbar to it. */}

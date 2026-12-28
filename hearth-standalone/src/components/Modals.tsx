@@ -217,7 +217,7 @@ export function Toast({
   );
 }
 
-/** "Delete Ember?" Only this computer's copy goes; `note` says what that means here. */
+/** "Remove Ember?" Hearth forgets it; the file stays. `note` says what that means here. */
 export function DeleteModal({ movie, note, onDone, onCancel }: { movie: MovieInfo; note: string; onDone: () => void; onCancel: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -235,7 +235,7 @@ export function DeleteModal({ movie, note, onDone, onCancel }: { movie: MovieInf
   return (
     <div className="modal-back">
       <div className="modal">
-        <h2>Delete this video?</h2>
+        <h2>Remove this video?</h2>
         <b className="clip delete-title" title={movie.title}>
           {movie.title}
         </b>
@@ -246,7 +246,7 @@ export function DeleteModal({ movie, note, onDone, onCancel }: { movie: MovieInf
             Cancel
           </button>
           <button className="btn red" onClick={remove} disabled={busy}>
-            <Trash /> {busy ? "Deleting…" : "Delete"}
+            <Trash /> {busy ? "Removing…" : "Remove"}
           </button>
         </div>
       </div>

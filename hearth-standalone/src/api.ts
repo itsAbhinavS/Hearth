@@ -1,14 +1,21 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, UnlistenFn } from "@tauri-apps/api/event";
 
+/** A video: one of yours (played straight from its file), or someone else's in the room
+ * (streamed from their file, nothing downloaded). */
 export type MovieInfo = {
   id: string;
   title: string;
   size: number;
   duration: number;
-  status: "ready" | "partial" | "missing";
-  progress: number;
+  /** "missing": your file was moved, deleted or changed since you added it. */
+  status: "ready" | "missing";
   hasThumb: boolean;
+  mine: boolean;
+  /** Whose it is, for someone else's video. */
+  ownerName: string;
+  /** Where your file is. */
+  path: string;
 };
 
 /** A remembered person, as last checked. */
@@ -21,7 +28,7 @@ export type Profile = { name: string | null; avatar: string | null };
 export type Member = { id: string; name: string; avatar: string; host: boolean; online: boolean; reconnecting: boolean; slot: number };
 export type Members = { members: Member[]; you: string; max: number };
 
-export type BufferStatus = { ahead: number; progress: number };
+export type BufferStatus = { ahead: number };
 
 /** The automatic updater (src-tauri/src/update.rs). */
 export type UpdateStatus = {
@@ -40,14 +47,13 @@ export const api = {
   setProfile: (name: string, avatar: string) => invoke<void>("set_profile", { name, avatar }),
   streamBase: () => invoke<string>("stream_base"),
   library: () => invoke<MovieInfo[]>("library_list"),
-  /** Adds a video to the library under `title` (empty: the file's name). */
-  importMovie: (path: string, title: string) => invoke<MovieInfo>("library_import", { path, title }),
-  /** What the upload pop-up shows: name from the file, size, length, a poster frame. */
-  previewMovie: (path: string) => invoke<{ title: string; size: number; duration: number; poster: string }>("library_preview", { path }),
-  /** Deletes a video from this computer only. */
+  /** Adds a video where it is (nothing is copied), under `title` (empty: the file's name). */
+  importMovie: (path: string, title: string, duration: number, poster: string) =>
+    invoke<MovieInfo>("library_import", { path, title, duration, poster }),
+  /** The add-a-video pop-up's first look: the file's name, size and a local address to play it from. */
+  previewMovie: (path: string) => invoke<{ title: string; size: number; url: string }>("library_preview", { path }),
+  /** Forgets one of your videos. The file stays where it is. */
   deleteMovie: (id: string) => invoke<void>("library_delete", { id }),
-  ffmpegStatus: () => invoke<boolean>("ffmpeg_status"),
-  ffmpegInstall: () => invoke<void>("ffmpeg_install"),
   /** Opens a room and returns its invite. */
   hostStart: () => invoke<string>("host_start"),
   hostAnswer: (id: number, accept: boolean, remember: boolean) => invoke<void>("host_answer", { id, accept, remember }),
@@ -58,8 +64,8 @@ export const api = {
   partnerForget: (id: string) => invoke<void>("partner_forget", { id }),
   leave: () => invoke<void>("leave_session"),
   roomMembers: () => invoke<Members>("room_members"),
-  remoteLibrary: () => invoke<MovieInfo[]>("remote_library"),
-  download: (id: string) => invoke<void>("download_start", { id }),
+  /** Everyone's videos in the room. */
+  roomVideos: () => invoke<MovieInfo[]>("room_videos"),
   bufferStatus: (id: string, position: number) => invoke<BufferStatus>("buffer_status", { id, position }),
   sendSync: (data: unknown) => invoke<void>("send_sync", { data }),
   voiceSend: (frame: number[]) => invoke<void>("voice_send", { frame }),
