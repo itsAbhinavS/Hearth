@@ -98,8 +98,12 @@ sh("svc wifi enable");
   let next = 0;
   while (!online && Date.now() < end) {
     try {
-      adb("shell", "ping", "-c", "1", "-W", "3", "dns.iroh.link");
+      // A real connection out, not a name lookup: Android's own resolver is the flaky
+      // part on the emulator, and Hearth's networking (iroh) has its own DNS client
+      // with public fallback servers.
+      adb("shell", "echo | toybox nc -w 4 1.1.1.1 443");
       online = true;
+      log(`system DNS: ${sh("ping -c 1 -W 3 dns.iroh.link 2>&1 | head -1")}`);
     } catch {
       if (Date.now() > next) {
         network();
@@ -114,7 +118,7 @@ sh("svc wifi enable");
       await sleep(3000);
     }
   }
-  if (!online) throw new Error("The emulator has no internet (dns.iroh.link doesn't resolve): a test machine problem, not Hearth");
+  if (!online) throw new Error("The emulator has no internet: a test machine problem, not Hearth");
   log("the emulator is online");
 }
 process.on("exit", (code) => {
