@@ -202,7 +202,7 @@ jobs:
           arch: x86_64
           target: google_apis
           working-directory: hearth-standalone
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -dns-server 8.8.8.8,1.1.1.1
           disable-animations: true
           script: node scripts/android-e2e.mjs apk/hearth-test.apk ${{ env.INVITE }} host.log
 

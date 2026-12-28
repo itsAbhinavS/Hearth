@@ -68,6 +68,24 @@ async function tapText(label, pick = text(label), last = false) {
   log(`tapped "${label}"`);
 }
 
+// What the emulator's network looks like, for reading a failed run.
+for (const cmd of [["getprop", "net.dns1"], ["ping", "-c", "1", "-W", "5", "dns.iroh.link"]]) {
+  try {
+    log(`${cmd.join(" ")}: ${adb("shell", ...cmd).trim().split("\n").slice(0, 2).join(" | ")}`);
+  } catch (err) {
+    log(`${cmd.join(" ")} failed: ${String(err.stdout || err.message).trim().slice(0, 200)}`);
+  }
+}
+process.on("exit", (code) => {
+  if (code === 0) return;
+  try {
+    const pid = adb("shell", "pidof", PKG).trim();
+    const lines = adb("logcat", "-d", "-v", "brief", ...(pid ? ["--pid", pid] : [])).split("\n");
+    fs.writeFileSync(`${OUT}/logcat.txt`, lines.join("\n"));
+    console.log(lines.filter((l) => /hearth|rust|tauri|iroh|error|chromium/i.test(l)).slice(-60).join("\n"));
+  } catch {}
+});
+
 // Fresh install, with the microphone already allowed (-g), so no prompt covers the page.
 adb("install", "-r", "-g", apk);
 adb("shell", "am", "start", "-n", `${PKG}/.MainActivity`);
