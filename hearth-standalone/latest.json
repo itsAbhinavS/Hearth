@@ -1,0 +1,8 @@
+{
+  "version": "0.2.1",
+  "notes": "Videos stream straight from the computer of whoever added them: nothing is copied or downloaded. Anyone in the room can add videos. Android phones can join and watch.",
+  "url": "https://github.com/itsAbhinavS/Hearth/releases/download/standalone-v0.2.1/Hearth-Standalone_0.2.1_x64-setup.exe",
+  "size": 6542744,
+  "sha256": "8e705df419b85c817a44b6db43021023f97aa6b607c0e59c20bb71ccc31b38f5",
+  "signature": "dee91bf5063165b82536d7e316f92c27dadadb45253e8334925f9d98d5f821175ca1f0019416a75b7481c5b93879a18f000b200b9908a9c1b68cf558203ba000"
+}
