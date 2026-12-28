@@ -4,13 +4,16 @@ The original Hearth (versions up to 0.2.0), brought back as its own app. Everyon
 
 Watch videos together with friends and family in different places, as if you were on the same couch.
 
-Hearth Standalone is a desktop app for friends and family in different places to watch videos that sit on **their own computers** (a movie, a show, a home video, a short clip, anything), together and in sync, while talking over voice. There is no streaming service and no central server holding the video. One person **hosts a room on their own machine**, up to four others join with an **invite** the host copies and sends them (rooms hold **5 people**, the host included), and everyone can add videos. A video is never copied, converted or downloaded: it plays **straight from the file of whoever added it**, streamed peer-to-peer piece by piece, the way a YouTube video plays while it loads. Hearth takes no disk space for videos.
+Hearth Standalone is an app (Windows, and Android to join and watch) for friends and family in different places to watch videos that sit on **their own computers** (a movie, a show, a home video, a short clip, anything), together and in sync, while talking over voice. There is no streaming service and no central server holding the video. One person **hosts a room on their own machine**, up to four others join with an **invite** the host copies and sends them (rooms hold **5 people**, the host included), and everyone can add videos. A video is never copied, converted or downloaded: it plays **straight from the file of whoever added it**, streamed peer-to-peer piece by piece, the way a YouTube video plays while it loads. Hearth takes no disk space for videos.
 
 ## Download
 
-Hearth Standalone isn't released yet. Build the installer yourself with [Building the installer](#building-the-installer); it installs as **Hearth Standalone**, next to Hearth Server if you have that too.
+| | File | Works on |
+|---|---|---|
+| **Windows** | [Hearth-Standalone_0.2.1_x64-setup.exe](https://github.com/itsAbhinavS/Hearth/releases/download/standalone-v0.2.1/Hearth-Standalone_0.2.1_x64-setup.exe) | Windows 10 and 11, 64-bit. Hosts rooms, adds videos, joins and watches. |
+| **Android** | [Hearth-Standalone_0.2.1.apk](https://github.com/itsAbhinavS/Hearth/releases/download/standalone-v0.2.1/Hearth-Standalone_0.2.1.apk) | Android 7 or later. Joins a room and watches. |
 
-The installer isn't code-signed yet, so Windows may say "Windows protected your PC". Click **More info**, then **Run anyway**. Everyone in a room needs the same version, and Hearth Standalone keeps itself up to date after that.
+Version 0.2.1 ([notes](https://github.com/itsAbhinavS/Hearth/releases/tag/standalone-v0.2.1)). It installs as **Hearth Standalone**, next to Hearth Server if you have that too. The Windows installer isn't code-signed yet, so Windows may say "Windows protected your PC": click **More info**, then **Run anyway**. Everyone in a room needs the same version; the Windows app keeps itself up to date after that. For the phone, see [On an Android phone](#on-an-android-phone).
 
 ## Screenshots
 
@@ -134,7 +137,7 @@ App data (the list of your videos and where they are, small posters, your name, 
 
 ## Installing
 
-1. Build the installer ([below](#building-the-installer)) and run it. It installs for the current user only, so no admin rights are needed.
+1. [Download the installer](#download) (or build it, [below](#building-the-installer)) and run it. It installs for the current user only, so no admin rights are needed.
 2. Windows shows **"Windows protected your PC"** because the installer isn't code-signed yet. Click **More info → Run anyway** (once).
 3. First launch: Hearth asks for your name and lets you pick an avatar.
 4. The first time you host, Windows Firewall may ask to allow Hearth on the network. Allow it, otherwise others can't connect to you directly.
@@ -148,6 +151,23 @@ npm run tauri build
 ```
 
 Output: `src-tauri/target/release/bundle/nsis/Hearth Standalone_<version>_x64-setup.exe`
+
+### On an Android phone
+
+Friends and family can join from an Android phone and watch a room's videos (it joins and watches; hosting and adding videos stay on computers). The GitHub Actions **Standalone** workflow builds the app and tests it on an Android emulator: the phone joins a room opened on the same machine, starts the video and checks it keeps playing in sync.
+
+1. [Download the APK](#download) on the phone, or send it to the phone (WhatsApp, email, a cable).
+2. Open it. Android asks once to allow installing apps from that source (the file manager or chat app it came from).
+3. Open **Hearth**, pick a name, tap **Join** and paste the invite.
+
+Notes:
+- The phone streams the video through the host like everyone else, over Wi-Fi or mobile data (a full movie is roughly 1.5 to 4 GB of data).
+- The screen stays on while Hearth is open. Tap the video to show or hide the controls; the back button closes the player.
+- Videos the phone can play: MP4 (H.264) and WebM, as on the computer.
+- The Android app doesn't update itself: a new version is a new APK, installed over the old one (your name and avatar stay).
+- Released APKs are signed on the owner's computer with Hearth's Android key, kept outside the repository like the updater's key. The workflow's own `hearth-test.apk` is signed with a throwaway key for the emulator; it can't install over a released one.
+
+The Android project (`src-tauri/gen/android`) comes from `npx tauri android init`, fitted by `scripts/android-setup.mjs` (microphone, Hearth's local player server on 127.0.0.1, screen kept on, system bars). Building it yourself needs the Android SDK and NDK: `npx tauri android build --apk --target aarch64`.
 
 ### Updates (automatic)
 
