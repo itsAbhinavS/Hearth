@@ -68,13 +68,21 @@ async function tapText(label, pick = text(label), last = false) {
   log(`tapped "${label}"`);
 }
 
-// What the emulator's network looks like, for reading a failed run.
-for (const cmd of [["getprop", "net.dns1"], ["ping", "-c", "1", "-W", "5", "dns.iroh.link"]]) {
-  try {
-    log(`${cmd.join(" ")}: ${adb("shell", ...cmd).trim().split("\n").slice(0, 2).join(" | ")}`);
-  } catch (err) {
-    log(`${cmd.join(" ")} failed: ${String(err.stdout || err.message).trim().slice(0, 200)}`);
+// The emulator's network comes up some time after it boots: wait for it, so a test
+// machine without internet fails here, clearly, and not as "couldn't reach the host".
+{
+  const end = Date.now() + 120_000;
+  let online = false;
+  while (!online && Date.now() < end) {
+    try {
+      adb("shell", "ping", "-c", "1", "-W", "3", "dns.iroh.link");
+      online = true;
+    } catch {
+      await sleep(3000);
+    }
   }
+  if (!online) throw new Error("The emulator has no internet (dns.iroh.link doesn't resolve): a test machine problem, not Hearth");
+  log("the emulator is online");
 }
 process.on("exit", (code) => {
   if (code === 0) return;
