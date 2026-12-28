@@ -189,13 +189,22 @@ enum Fetched {
 }
 
 fn http_client(user_agent: &str) -> Result<reqwest::Client> {
+    #[cfg(not(target_os = "android"))]
     use rustls_platform_verifier::BuilderVerifierExt;
     // ring, like iroh: no extra C toolchain to build.
     #[allow(deprecated)]
     let provider = Arc::new(rustls::crypto::ring::default_provider());
+    #[cfg(not(target_os = "android"))]
     let tls = rustls::ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()?
         .with_platform_verifier()?
+        .with_no_client_auth();
+    // Android never checks for updates (see start_updater), and the platform verifier
+    // there needs setup from Java first: trust nothing instead.
+    #[cfg(target_os = "android")]
+    let tls = rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()?
+        .with_root_certificates(rustls::RootCertStore::empty())
         .with_no_client_auth();
     Ok(reqwest::Client::builder()
         .tls_backend_preconfigured(tls)
