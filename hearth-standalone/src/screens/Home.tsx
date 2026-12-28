@@ -6,7 +6,7 @@ import ImportZone from "../components/ImportZone";
 import Partners, { PartnerView } from "../components/Partners";
 import OverlayScrollbar from "../components/OverlayScrollbar";
 import { AvatarBox } from "../components/AvatarPicker";
-import { WEB, DESKTOP_DOWNLOAD } from "../platform";
+import { WEB, PHONE, DESKTOP_DOWNLOAD } from "../platform";
 
 type Props = {
   name: string;
@@ -65,15 +65,19 @@ export default function Home({ name, avatar, onProfile, base, library, partners,
       <section className="home-intro">
         {WEB ? (
           <p>Movies, shows or short clips, watched in sync with friends and family. This is the web preview: hosting, joining and adding videos are coming soon.</p>
+        ) : PHONE ? (
+          <p>Watch videos with friends and family in sync. Join with the invite they sent you; the video plays from their computer.</p>
         ) : (
           <p>Movies, shows or short clips. Host a room from your computer, or join someone with the invite they sent you.</p>
         )}
         <div className="hero-actions">
-          <button className="btn red big" onClick={onHost} disabled={WEB} title={WEB ? "Hosting is coming to the web soon" : undefined}>
-            <Broadcast /> Host
-            {WEB && <Soon />}
-          </button>
-          <button className="btn grey big" onClick={onJoin} disabled={WEB} title={WEB ? "Joining is coming to the web soon" : undefined}>
+          {!PHONE && (
+            <button className="btn red big" onClick={onHost} disabled={WEB} title={WEB ? "Hosting is coming to the web soon" : undefined}>
+              <Broadcast /> Host
+              {WEB && <Soon />}
+            </button>
+          )}
+          <button className={`btn ${PHONE ? "red" : "grey"} big`} onClick={onJoin} disabled={WEB} title={WEB ? "Joining is coming to the web soon" : undefined}>
             <SignIn /> Join
             {WEB && <Soon />}
           </button>
@@ -86,19 +90,21 @@ export default function Home({ name, avatar, onProfile, base, library, partners,
         <Partners partners={partners} onJoin={onJoinPartner} onForget={onForgetPartner} />
       </section>
 
-      <section className="library-panel">
-        <h2 className="row-title">My library</h2>
-        <div className="library-scroll" ref={shelf}>
-          <div className="row">
-            {WEB ? <WebAddTile /> : <ImportZone onImported={onImported} />}
-            {library.map((m) => (
-              <MovieCard key={m.id} movie={m} base={base} onDelete={() => onDelete(m)} />
-            ))}
+      {!PHONE && (
+        <section className="library-panel">
+          <h2 className="row-title">My library</h2>
+          <div className="library-scroll" ref={shelf}>
+            <div className="row">
+              {WEB ? <WebAddTile /> : <ImportZone onImported={onImported} />}
+              {library.map((m) => (
+                <MovieCard key={m.id} movie={m} base={base} onDelete={() => onDelete(m)} />
+              ))}
+            </div>
           </div>
-        </div>
-      </section>
+        </section>
+      )}
       {/* Outside the panel: its backdrop blur would otherwise pin the fixed scrollbar to it. */}
-      <OverlayScrollbar target={shelf} inside />
+      {!PHONE && <OverlayScrollbar target={shelf} inside />}
     </div>
   );
 }

@@ -6,5 +6,12 @@
  */
 export const WEB = import.meta.env.VITE_HEARTH_WEB === "1";
 
+/**
+ * True in the Android app. A phone joins a room and watches; hosting and adding videos
+ * stay on computers (Android hands apps content:// links, not file paths, and a phone
+ * can't keep a room open while its screen is off). No window buttons and no updater.
+ */
+export const PHONE = !WEB && /Android/i.test(navigator.userAgent);
+
 /** Where the web version sends people for the full app. */
 export const DESKTOP_DOWNLOAD = "https://github.com/itsAbhinavS/Hearth/releases/latest";

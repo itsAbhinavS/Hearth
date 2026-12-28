@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { PHONE } from "../platform";
 import type { Member, MovieInfo } from "../api";
 import Logo from "../components/Logo";
 import MovieCard from "../components/MovieCard";
@@ -69,7 +70,9 @@ export default function Room({ me, session, voice, partnerNames, base, movies, w
 
   let line: string;
   if (!isHost) {
-    line = "Pick a video: it streams from whoever added it, nothing is downloaded. Add your own and everyone here can watch it too.";
+    line = PHONE
+      ? "Pick a video: it streams from whoever added it, nothing is downloaded."
+      : "Pick a video: it streams from whoever added it, nothing is downloaded. Add your own and everyone here can watch it too.";
   } else if (guests.length) {
     const here = listNames(guests.map((g) => g.name));
     line = `${here} ${guests.length === 1 ? "is" : "are"} here. Everyone's videos are below, streamed from whoever added them. Pick something to watch together.`;
@@ -106,8 +109,8 @@ export default function Room({ me, session, voice, partnerNames, base, movies, w
               )}
             </div>
           )}
-          <button className="btn red room-leave" onClick={onLeave}>
-            <SignOut /> {isHost ? "End room" : "Leave"}
+          <button className="btn red room-leave" onClick={onLeave} title={isHost ? "End room" : "Leave"}>
+            <SignOut /> <span className="label">{isHost ? "End room" : "Leave"}</span>
           </button>
         </div>
       </header>
@@ -132,7 +135,7 @@ export default function Room({ me, session, voice, partnerNames, base, movies, w
         <h2 className="row-title">Everyone's videos</h2>
         <div className="library-scroll" ref={shelf}>
           <div className="row">
-            <ImportZone onImported={onImported} />
+            {!PHONE && <ImportZone onImported={onImported} />}
             {movies.map((m) => (
               <MovieCard
                 key={m.id}
@@ -151,7 +154,9 @@ export default function Room({ me, session, voice, partnerNames, base, movies, w
               />
             ))}
           </div>
-          {movies.length === 0 && <p className="empty">No videos yet. Add one and everyone here can watch it.</p>}
+          {movies.length === 0 && (
+            <p className="empty">{PHONE ? "No videos yet. Anyone on a computer can add one." : "No videos yet. Add one and everyone here can watch it."}</p>
+          )}
         </div>
       </section>
       {/* Outside the panel: its backdrop blur would otherwise pin the fixed scrollbar to it. */}
