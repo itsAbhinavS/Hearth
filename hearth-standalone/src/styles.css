@@ -1817,7 +1817,8 @@ span.clip {
 /* ---------- web version (GitHub Pages; html.web, set in main.tsx) ----------
    The browser draws its own window, so there are no window buttons to keep room for,
    and the page has to fit phones and tablets as well as desktops. */
-html.web {
+html.web,
+html.phone {
   --controls-w: 0px;
 }
 /* Host and Join are shown but switched off until the web version can do them. */
@@ -1880,65 +1881,65 @@ html.web .avatar-option:focus-visible {
 
 /* Tablets and small laptop windows. */
 @media (max-width: 760px) {
-  html.web {
+  :is(html.web, html.phone) {
     --bar-h: 56px;
     --gutter: 18px;
   }
-  html.web .home-intro p {
+  :is(html.web, html.phone) .home-intro p {
     font-size: 16px;
   }
-  html.web .library-panel {
+  :is(html.web, html.phone) .library-panel {
     margin-top: 24px;
   }
-  html.web .library-panel .row-title {
+  :is(html.web, html.phone) .library-panel .row-title {
     padding: 16px 16px 4px;
   }
-  html.web .row {
+  :is(html.web, html.phone) .row {
     grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
   }
-  html.web .modal,
-  html.web .profile-panel,
-  html.web .welcome-card,
-  html.web .welcome-card.with-avatar {
+  :is(html.web, html.phone) .modal,
+  :is(html.web, html.phone) .profile-panel,
+  :is(html.web, html.phone) .welcome-card,
+  :is(html.web, html.phone) .welcome-card.with-avatar {
     width: calc(100vw - 2 * var(--gutter));
     max-width: 520px;
     max-height: calc(100dvh - 2 * var(--gutter));
     overflow-y: auto;
     padding: 26px 20px;
   }
-  html.web .welcome-card h1 {
+  :is(html.web, html.phone) .welcome-card h1 {
     font-size: 23px;
   }
-  html.web .avatar-picker {
+  :is(html.web, html.phone) .avatar-picker {
     grid-template-columns: repeat(5, 1fr);
     max-height: 200px;
   }
-  html.web .intro .lede {
+  :is(html.web, html.phone) .intro .lede {
     font-size: 16px;
   }
 }
 /* Phones. */
 @media (max-width: 480px) {
-  html.web .hero-actions {
+  :is(html.web, html.phone) .hero-actions {
     flex-wrap: wrap;
   }
-  html.web .hero-actions .btn.big {
+  :is(html.web, html.phone) .hero-actions .btn.big {
     flex: 1 1 0;
     justify-content: center;
     padding: 12px 14px;
     font-size: 16px;
   }
-  html.web .me-chip {
+  :is(html.web, html.phone) .me-chip {
     max-width: 46vw;
   }
-  html.web .avatar-picker {
+  :is(html.web, html.phone) .avatar-picker {
     grid-template-columns: repeat(4, 1fr);
   }
-  html.web .intro .btn {
+  :is(html.web, html.phone) .intro .btn {
     min-width: 0;
     width: 100%;
   }
-  html.web .modal-actions .btn {
+  :is(html.web, html.phone) .modal-actions .btn {
     flex: 1;
     justify-content: center;
   }
@@ -1946,19 +1947,84 @@ html.web .avatar-option:focus-visible {
 /* Short screens (phones held sideways): let the whole page scroll instead of
    squeezing the library panel to nothing. */
 @media (max-height: 520px) {
-  html.web .home {
+  :is(html.web, html.phone) .home {
     overflow-y: auto;
   }
-  html.web .library-panel {
+  :is(html.web, html.phone) .library-panel {
     flex: none;
     min-height: 260px;
   }
   /* The bar scrolls away with the page instead of covering the intro, and the red
      glow stays put behind everything so it never ends partway down. */
-  html.web .home .topbar {
+  :is(html.web, html.phone) .home .topbar {
     position: absolute;
   }
-  html.web .home .hero.backdrop {
+  :is(html.web, html.phone) .home .hero.backdrop {
     position: fixed;
   }
+}
+
+/* ---------- Android app (html.phone, set in main.tsx) ----------
+   No window buttons, and a phone held upright has about 360 px: the room's bar keeps
+   everyone's faces, the mic and Leave, and drops the logo. */
+html.phone .topbar {
+  padding-right: var(--gutter);
+}
+@media (max-width: 560px) {
+  html.phone .room .topbar-left {
+    display: none;
+  }
+  html.phone .room .topbar-right {
+    flex: 1;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  html.phone .room-cluster {
+    height: 44px;
+    gap: 8px;
+    padding: 0 5px 0 9px;
+    min-width: 0;
+  }
+  html.phone .room-cluster .people {
+    gap: 6px;
+  }
+  html.phone .room-cluster .avatar {
+    width: 26px;
+    height: 26px;
+  }
+  html.phone .room-leave {
+    height: 44px;
+    padding: 0 13px;
+  }
+  html.phone .room-leave .label {
+    display: none;
+  }
+  html.phone .room-intro {
+    padding-top: calc(var(--bar-h) + 12px);
+  }
+  html.phone .room-intro h1 {
+    font-size: 28px;
+  }
+  html.phone .home-intro p {
+    font-size: 15px;
+  }
+  /* The player: the title gets the bar (faces are in the room). */
+  html.phone .player-people .people,
+  html.phone .player-people .panel-divider {
+    display: none;
+  }
+  html.phone .player-people {
+    padding: 4px;
+  }
+  html.phone .player-top .title {
+    font-size: 16px;
+  }
+  html.phone .controls {
+    gap: 8px;
+  }
+}
+/* The phone's own volume buttons stand in for the slider, held either way. */
+html.phone .controls .mute-btn,
+html.phone .controls .volume {
+  display: none;
 }

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, Member, MovieInfo } from "../api";
 import { HIGH_WATER, Model, OWN_LINK, RoomState, SyncController } from "../sync";
+import { PHONE } from "../platform";
 import type { VoiceController } from "../voice";
 import VoiceButton from "../components/VoiceButton";
 import People from "../components/People";
@@ -244,8 +245,18 @@ export default function Player({ movie, base, ctrl, voice, roomState, members, y
         onWaiting={() => setStalled(true)}
         onPlaying={() => setStalled(false)}
         onCanPlay={() => setStalled(false)}
-        onDoubleClick={toggleFullscreen}
-        onClick={togglePlay}
+        onDoubleClick={PHONE ? undefined : toggleFullscreen}
+        onClick={(e) => {
+          // A tap on a phone shows or hides the controls, like a video app; play and
+          // pause are the button.
+          if (!PHONE) return togglePlay();
+          e.stopPropagation();
+          if (idle) poke();
+          else {
+            clearTimeout(idleTimer.current);
+            setIdle(true);
+          }
+        }}
       />
 
       {wait && (
@@ -317,7 +328,7 @@ export default function Player({ movie, base, ctrl, voice, roomState, members, y
             <ArrowClockwise />
             <span>10</span>
           </button>
-          <button className="icon-btn" onClick={() => changeVolume(volume > 0 ? 0 : lastVolume)} title={volume > 0 ? "Mute" : "Unmute"}>
+          <button className="icon-btn mute-btn" onClick={() => changeVolume(volume > 0 ? 0 : lastVolume)} title={volume > 0 ? "Mute" : "Unmute"}>
             {volume === 0 ? <SpeakerX /> : volume < 0.5 ? <SpeakerLow /> : <SpeakerHigh />}
           </button>
           <input
@@ -333,9 +344,11 @@ export default function Player({ movie, base, ctrl, voice, roomState, members, y
             {fmt(shown)} / {fmt(dur)}
           </span>
           <span className="spacer" />
-          <button className="icon-btn fullscreen-btn" onClick={toggleFullscreen} title={fullscreen ? "Exit full screen (F)" : "Full screen (F)"}>
-            {fullscreen ? <ArrowsInSimple /> : <ArrowsOutSimple />}
-          </button>
+          {!PHONE && (
+            <button className="icon-btn fullscreen-btn" onClick={toggleFullscreen} title={fullscreen ? "Exit full screen (F)" : "Full screen (F)"}>
+              {fullscreen ? <ArrowsInSimple /> : <ArrowsOutSimple />}
+            </button>
+          )}
         </div>
       </div>
     </div>

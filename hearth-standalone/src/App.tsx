@@ -13,7 +13,8 @@ import { VoiceController } from "./voice";
 import { Play, SignIn } from "./icons";
 import UpdateProgress, { useUpdate } from "./components/UpdateProgress";
 import ProfilePanel from "./components/ProfilePanel";
-import { WEB } from "./platform";
+import { WEB, PHONE } from "./platform";
+import { onBackButtonPress } from "@tauri-apps/api/app";
 
 /** How often the Home screen checks on remembered people. */
 const PARTNER_CHECK_MS = 15000;
@@ -316,6 +317,25 @@ export default function App() {
     refreshRemote();
   }
 
+  // Android's back button steps back one level: out of the player, out of a pop-up.
+  // In a room it does nothing, so a stray press never drops you out of it. On Home
+  // with nothing open it isn't caught, and Android closes Hearth as usual.
+  const back = useRef<() => void>(() => {});
+  back.current = () => {
+    if (playing) closePlayer();
+    else if (profileOpen) setProfileOpen(false);
+    else if (modal) setModal(null);
+    else if (partnerJoin) setPartnerJoin(null);
+  };
+  const catchBack = !!(playing || profileOpen || modal || partnerJoin || session);
+  useEffect(() => {
+    if (!PHONE || !catchBack) return;
+    const listener = onBackButtonPress(() => back.current());
+    return () => {
+      listener.then((l) => l.unregister()).catch(() => {});
+    };
+  }, [catchBack]);
+
   const movieOf = (v: Model) =>
     roomMovies.find((m) => m.id === v.movieId) ??
     ({ id: v.movieId!, title: v.title, duration: v.duration, size: 0, status: "ready", hasThumb: false, mine: false, ownerName: "", path: "" } as MovieInfo);
@@ -333,14 +353,14 @@ export default function App() {
     return (
       <>
         <div className="splash" data-tauri-drag-region />
-        {!WEB && <WindowControls />}
+        {!WEB && !PHONE && <WindowControls />}
       </>
     );
   if (screen === "welcome")
     return (
       <>
         <Welcome onDone={saveName} />
-        {!WEB && <WindowControls />}
+        {!WEB && !PHONE && <WindowControls />}
       </>
     );
 
@@ -489,8 +509,8 @@ export default function App() {
       )}
       {profileOpen && <ProfilePanel name={name} avatar={avatar} onSave={saveProfile} onClose={() => setProfileOpen(false)} />}
       {/* Out of the way while a video plays; the download carries on regardless. */}
-      {!WEB && !playing && <UpdateProgress status={update} />}
-      {!WEB && <WindowControls />}
+      {!WEB && !PHONE && !playing && <UpdateProgress status={update} />}
+      {!WEB && !PHONE && <WindowControls />}
     </>
   );
 }
