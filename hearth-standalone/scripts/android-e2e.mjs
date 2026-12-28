@@ -70,14 +70,38 @@ async function tapText(label, pick = text(label), last = false) {
 
 // The emulator's network comes up some time after it boots: wait for it, so a test
 // machine without internet fails here, clearly, and not as "couldn't reach the host".
+const sh = (cmd) => {
+  try {
+    return adb("shell", cmd).trim();
+  } catch (err) {
+    return `failed: ${String(err.stderr || err.stdout || err.message).trim().slice(0, 300)}`;
+  }
+};
+function network() {
+  for (const cmd of [
+    "settings get global airplane_mode_on",
+    "dumpsys connectivity | grep -iE 'Active default network|NetworkAgentInfo' | head -4",
+    "ip route; ip -4 addr | grep inet",
+    "getprop | grep -iE 'dns|net\\.' | head -8",
+    "(echo | toybox nc -w 4 1.1.1.1 443 && echo tcp-to-1.1.1.1-ok) 2>&1 | tail -1",
+    "(echo | toybox nc -w 4 10.0.2.2 22 && echo tcp-to-host-ok) 2>&1 | tail -1",
+  ]) log(`$ ${cmd}\n${sh(cmd)}`);
+}
+sh("svc wifi enable");
+sh("svc data enable");
 {
   const end = Date.now() + 120_000;
   let online = false;
+  let next = 0;
   while (!online && Date.now() < end) {
     try {
       adb("shell", "ping", "-c", "1", "-W", "3", "dns.iroh.link");
       online = true;
     } catch {
+      if (Date.now() > next) {
+        network();
+        next = Date.now() + 40_000;
+      }
       await sleep(3000);
     }
   }
