@@ -194,7 +194,7 @@ jobs:
       # (127.0.0.53) leaves it with no DNS at all. Hand it the real upstream servers.
       - name: DNS for the emulator
         run: |
-          UP=$(resolvectl status 2>/dev/null | awk '/DNS Servers:/ {print $3; exit}')
+          UP=$(resolvectl status 2>/dev/null | awk '/DNS Servers:/ {print $3; exit}') || true
           echo "EMU_DNS=${UP:+$UP,}8.8.8.8" >> "$GITHUB_ENV"
           echo "upstream DNS: ${UP:-none found}"
 
