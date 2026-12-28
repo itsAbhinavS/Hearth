@@ -1,5 +1,5 @@
-# Builds Hearth Server for Windows, macOS and Linux, and tests each build for real:
-# scripts/e2e.mjs starts the app and has two people in Chrome join it, add a video
+# Builds Hearth Server (hearth-server-web/) for Windows, macOS and Linux, and tests
+# each build for real: scripts/e2e.mjs starts the app and has two people in Chrome join it, add a video
 # and watch it together. The builds (and a screenshot of each test) are kept as
 # artifacts; `node scripts/release.mjs sign` signs them for a release.
 name: Desktop
@@ -8,14 +8,14 @@ on:
   push:
     branches: [main, develop, "feature/**"]
     paths:
-      - "src/**"
-      - "src-tauri/**"
-      - "public/**"
-      - "scripts/e2e.mjs"
-      - "index.html"
-      - "package.json"
-      - "package-lock.json"
-      - "vite.config.ts"
+      - "hearth-server-web/src/**"
+      - "hearth-server-web/src-tauri/**"
+      - "hearth-server-web/public/**"
+      - "hearth-server-web/scripts/e2e.mjs"
+      - "hearth-server-web/index.html"
+      - "hearth-server-web/package.json"
+      - "hearth-server-web/package-lock.json"
+      - "hearth-server-web/vite.config.ts"
       - ".github/workflows/desktop.yml"
   workflow_dispatch:
 
@@ -29,6 +29,7 @@ concurrency:
 defaults:
   run:
     shell: bash
+    working-directory: hearth-server-web
 
 jobs:
   build:
@@ -55,6 +56,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
+          cache-dependency-path: hearth-server-web/package-lock.json
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -62,7 +64,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: src-tauri
+          workspaces: hearth-server-web/src-tauri
           key: ${{ matrix.name }}
 
       - name: Linux libraries
@@ -75,7 +77,7 @@ jobs:
       - run: npx vitest run
 
       - name: Rust tests (updater)
-        working-directory: src-tauri
+        working-directory: hearth-server-web/src-tauri
         run: cargo test --lib --test update
 
       - name: Build
@@ -104,7 +106,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: hearth-${{ matrix.name }}
-          path: out/
+          path: hearth-server-web/out/
           if-no-files-found: error
 
       - name: Test video (60 s, made here)
@@ -138,5 +140,5 @@ jobs:
         if: always()
         with:
           name: e2e-${{ matrix.name }}
-          path: e2e-*.png
+          path: hearth-server-web/e2e-*.png
           if-no-files-found: ignore

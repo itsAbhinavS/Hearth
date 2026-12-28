@@ -1,0 +1,1964 @@
+
+:root {
+  --bg: #141414;
+  --bg-2: #1f1f1f;
+  --bg-3: #2a2a2a;
+  --red: #e50914;
+  --red-hover: #f6121d;
+  --text: #ffffff;
+  --muted: #b3b3b3;
+  --dim: #808080;
+  --green: #46d369;
+  --radius: 6px;
+  /* One left/right margin for the bar, hero, rows and player, so everything lines up. */
+  --gutter: clamp(28px, 3.6vw, 56px);
+  --bar-h: 64px;
+  /* Space the custom window controls take in the top-right corner. */
+  --controls-w: 138px;
+  font-family: "Inter Variable", "Inter", "Segoe UI", system-ui, sans-serif;
+  color: var(--text);
+  background: var(--bg);
+  -webkit-font-smoothing: antialiased;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  overflow: hidden;
+  user-select: none;
+}
+
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.error {
+  color: #ff6b6b;
+  font-size: 14px;
+}
+
+.splash {
+  height: 100%;
+  background: var(--bg);
+}
+
+/* ---------- logo ---------- */
+.logo {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28em;
+  font-weight: 900;
+  letter-spacing: 0.01em;
+  color: var(--red);
+  text-shadow: 0 2px 12px rgba(229, 9, 20, 0.35);
+  line-height: 1;
+}
+.logo-mark {
+  height: 1.05em;
+  width: auto;
+  flex: none;
+  /* The span is the drag region; let the mark pass clicks through to it. */
+  pointer-events: none;
+  filter: drop-shadow(0 2px 10px rgba(229, 9, 20, 0.35));
+}
+
+/* ---------- buttons & inputs ---------- */
+.btn {
+  border: 0;
+  border-radius: 4px;
+  padding: 10px 20px;
+  font: inherit;
+  font-weight: 700;
+  font-size: 15px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  transition: background 0.15s, transform 0.1s, opacity 0.15s;
+}
+.btn:active {
+  transform: scale(0.98);
+}
+.btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.btn.big {
+  padding: 13px 30px;
+  font-size: 18px;
+}
+.btn.small {
+  padding: 6px 12px;
+  font-size: 13px;
+}
+.btn.red {
+  background: var(--red);
+  color: #fff;
+}
+.btn.red:hover:not(:disabled) {
+  background: var(--red-hover);
+}
+.btn.white {
+  background: #fff;
+  color: #000;
+}
+.btn.white:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.8);
+}
+.btn.grey {
+  background: rgba(109, 109, 110, 0.7);
+  color: #fff;
+}
+.btn.grey:hover:not(:disabled) {
+  background: rgba(109, 109, 110, 0.5);
+}
+.btn.ghost {
+  background: transparent;
+  color: var(--muted);
+  border: 1px solid #444;
+}
+.btn.ghost:hover {
+  color: #fff;
+  border-color: #888;
+}
+
+.input {
+  width: 100%;
+  background: #333;
+  border: 1px solid #444;
+  border-radius: 4px;
+  color: #fff;
+  font: inherit;
+  padding: 12px 14px;
+  outline: none;
+  user-select: text;
+}
+.input:focus {
+  border-color: #fff;
+  background: #3a3a3a;
+}
+.input.big {
+  font-size: 18px;
+  padding: 15px 16px;
+}
+.input.invite {
+  resize: none;
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  word-break: break-all;
+}
+
+/* ---------- welcome ---------- */
+.welcome {
+  height: 100%;
+  display: grid;
+  place-items: center;
+  position: relative;
+  background: radial-gradient(ellipse at top, #2b0a0c 0%, var(--bg) 60%);
+}
+.welcome-glow {
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 40%;
+  background: radial-gradient(ellipse at bottom, rgba(229, 9, 20, 0.25), transparent 70%);
+  pointer-events: none;
+}
+.welcome-card {
+  position: relative;
+  animation: rise 0.45s ease both;
+  width: 520px;
+  padding: 48px 44px;
+  background: rgba(0, 0, 0, 0.75);
+  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6);
+}
+.welcome-card .btn {
+  justify-content: center;
+}
+.welcome-card h1 {
+  font-size: 28px;
+  font-weight: 700;
+  margin-bottom: 6px;
+}
+
+/* First-launch intro, before the name step. */
+.intro {
+  position: relative;
+  width: min(680px, calc(100% - 2 * var(--gutter)));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  animation: rise 0.6s ease both;
+}
+.intro-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3em 0.4em;
+  font-size: clamp(34px, 3.8vw, 46px);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+}
+.intro .lede {
+  margin-top: 22px;
+  max-width: 640px;
+  font-size: 19px;
+  text-wrap: balance;
+  line-height: 1.6;
+  color: var(--muted);
+}
+/* Highlighted words in the intro: brand flame gradient, bold, never italic. */
+.hl {
+  font-style: normal;
+  font-weight: 700;
+  background: linear-gradient(90deg, #ff2a36, #ff7a3d);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.hl.warm {
+  background-image: linear-gradient(90deg, #ff9a4a, #ffd166);
+}
+.intro .btn {
+  margin-top: 36px;
+  min-width: 220px;
+  justify-content: center;
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* ---------- top bar ---------- */
+.topbar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 10;
+  height: var(--bar-h);
+  padding: 0 calc(var(--controls-w) + 28px) 0 var(--gutter);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+}
+/* The bar has no edge of its own: both layers reach below it and taper off with an
+   eased (smoothstep) curve, so there is never a visible line where they end. */
+.topbar::before,
+.topbar::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+/* Always there: a light shade so the logo and names read over any poster. */
+.topbar::before {
+  height: calc(var(--bar-h) + 40px);
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.600) 0%, rgba(0, 0, 0, 0.583) 10%, rgba(0, 0, 0, 0.538) 20%, rgba(0, 0, 0, 0.470) 30%, rgba(0, 0, 0, 0.389) 40%, rgba(0, 0, 0, 0.300) 50%, rgba(0, 0, 0, 0.211) 60%, rgba(0, 0, 0, 0.130) 70%, rgba(0, 0, 0, 0.062) 80%, rgba(0, 0, 0, 0.017) 90%, rgba(0, 0, 0, 0.000) 100%);
+}
+/* Once the page scrolls: a darker, blurred band that still fades out softly. */
+.topbar::after {
+  height: calc(var(--bar-h) + 56px);
+  background: linear-gradient(180deg, rgba(16, 16, 16, 0.94) 0%, rgba(16, 16, 16, 0.940) 45%, rgba(16, 16, 16, 0.914) 50.5%, rgba(16, 16, 16, 0.842) 56%, rgba(16, 16, 16, 0.737) 61.5%, rgba(16, 16, 16, 0.609) 67%, rgba(16, 16, 16, 0.470) 72.5%, rgba(16, 16, 16, 0.331) 78%, rgba(16, 16, 16, 0.203) 83.5%, rgba(16, 16, 16, 0.098) 89%, rgba(16, 16, 16, 0.026) 94.5%, rgba(16, 16, 16, 0.000) 100%);
+  backdrop-filter: blur(12px);
+  -webkit-mask-image: linear-gradient(180deg, #000 0%, rgba(0, 0, 0, 1.000) 45%, rgba(0, 0, 0, 0.972) 50.5%, rgba(0, 0, 0, 0.896) 56%, rgba(0, 0, 0, 0.784) 61.5%, rgba(0, 0, 0, 0.648) 67%, rgba(0, 0, 0, 0.500) 72.5%, rgba(0, 0, 0, 0.352) 78%, rgba(0, 0, 0, 0.216) 83.5%, rgba(0, 0, 0, 0.104) 89%, rgba(0, 0, 0, 0.028) 94.5%, rgba(0, 0, 0, 0.000) 100%);
+  mask-image: linear-gradient(180deg, #000 0%, rgba(0, 0, 0, 1.000) 45%, rgba(0, 0, 0, 0.972) 50.5%, rgba(0, 0, 0, 0.896) 56%, rgba(0, 0, 0, 0.784) 61.5%, rgba(0, 0, 0, 0.648) 67%, rgba(0, 0, 0, 0.500) 72.5%, rgba(0, 0, 0, 0.352) 78%, rgba(0, 0, 0, 0.216) 83.5%, rgba(0, 0, 0, 0.104) 89%, rgba(0, 0, 0, 0.028) 94.5%, rgba(0, 0, 0, 0.000) 100%);
+  opacity: 0;
+  transition: opacity 0.3s;
+}
+.topbar.solid::after {
+  opacity: 1;
+}
+.topbar-left,
+.topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+  height: 100%;
+}
+.me-chip,
+.person {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.person .role {
+  color: var(--dim);
+  font-weight: 500;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.avatar {
+  width: 30px;
+  height: 30px;
+  border-radius: 4px;
+  display: grid;
+  place-items: center;
+  font-weight: 800;
+  font-size: 14px;
+  background: var(--red);
+  position: relative;
+}
+.avatar.blue {
+  background: #2b6ee5;
+}
+.dot {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 2px solid var(--bg);
+  background: #666;
+}
+.dot.on {
+  background: var(--green);
+}
+/* The host's invite, shown in the room until someone joins. */
+.invite-box {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: 640px;
+  padding: 8px 8px 8px 14px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+.invite-box code {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 13px;
+  color: #ddd;
+  user-select: all;
+}
+.invite-box .btn {
+  flex: none;
+}
+.crash {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  text-align: center;
+  padding: 40px;
+}
+
+/* ---------- home hero ---------- */
+.home,
+.room {
+  height: 100%;
+  position: relative;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+.hero {
+  position: relative;
+  height: 78vh;
+  min-height: 460px;
+  display: flex;
+  align-items: flex-end;
+  background:
+    radial-gradient(ellipse at 75% 30%, rgba(229, 9, 20, 0.350) 0%, rgba(229, 9, 20, 0.340) 5.5%, rgba(229, 9, 20, 0.314) 11%, rgba(229, 9, 20, 0.274) 16.5%, rgba(229, 9, 20, 0.227) 22%, rgba(229, 9, 20, 0.175) 27.5%, rgba(229, 9, 20, 0.123) 33%, rgba(229, 9, 20, 0.076) 38.5%, rgba(229, 9, 20, 0.036) 44%, rgba(229, 9, 20, 0.010) 49.5%, rgba(229, 9, 20, 0.000) 55%),
+    radial-gradient(ellipse at 20% 80%, rgba(120, 20, 10, 0.350) 0%, rgba(120, 20, 10, 0.340) 6%, rgba(120, 20, 10, 0.314) 12%, rgba(120, 20, 10, 0.274) 18%, rgba(120, 20, 10, 0.227) 24%, rgba(120, 20, 10, 0.175) 30%, rgba(120, 20, 10, 0.123) 36%, rgba(120, 20, 10, 0.076) 42%, rgba(120, 20, 10, 0.036) 48%, rgba(120, 20, 10, 0.010) 54%, rgba(120, 20, 10, 0.000) 60%),
+    linear-gradient(135deg, #1b0506, #0b0b0b 60%);
+}
+.hero-shade {
+  position: absolute;
+  inset: 0;
+  /* Eased fades (no hard stop) so the shade never shows a line across the image. */
+  background: linear-gradient(0deg, rgba(20, 20, 20, 1) 0%, rgba(20, 20, 20, 1.000) 2%, rgba(20, 20, 20, 0.972) 6.8%, rgba(20, 20, 20, 0.896) 11.6%, rgba(20, 20, 20, 0.784) 16.4%, rgba(20, 20, 20, 0.648) 21.2%, rgba(20, 20, 20, 0.500) 26%, rgba(20, 20, 20, 0.352) 30.8%, rgba(20, 20, 20, 0.216) 35.6%, rgba(20, 20, 20, 0.104) 40.4%, rgba(20, 20, 20, 0.028) 45.2%, rgba(20, 20, 20, 0.000) 50%),
+    linear-gradient(90deg, rgba(0, 0, 0, 0.750) 0%, rgba(0, 0, 0, 0.729) 6%, rgba(0, 0, 0, 0.672) 12%, rgba(0, 0, 0, 0.588) 18%, rgba(0, 0, 0, 0.486) 24%, rgba(0, 0, 0, 0.375) 30%, rgba(0, 0, 0, 0.264) 36%, rgba(0, 0, 0, 0.162) 42%, rgba(0, 0, 0, 0.078) 48%, rgba(0, 0, 0, 0.021) 54%, rgba(0, 0, 0, 0.000) 60%);
+}
+.hero-content {
+  position: relative;
+  padding: 0 var(--gutter) 9vh;
+  max-width: 720px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.hero-content h1 {
+  font-size: 56px;
+  font-weight: 900;
+  line-height: 1.02;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+.hero-content p {
+  font-size: 19px;
+  color: #ddd;
+  line-height: 1.45;
+}
+.hero-actions {
+  display: flex;
+  gap: 12px;
+  margin-top: 6px;
+}
+
+/* ---------- home and room: fixed layout, only the library panel scrolls ---------- */
+.home,
+.room {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+/* The hero glow (or the newest poster) fills the whole window behind everything. */
+.hero.backdrop {
+  position: absolute;
+  inset: 0;
+  height: auto;
+  min-height: 0;
+}
+.home-intro {
+  position: relative;
+  flex: none;
+  padding: calc(var(--bar-h) + 24px) var(--gutter) 0;
+  max-width: calc(720px + var(--gutter));
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.home-intro p {
+  font-size: 19px;
+  color: #ddd;
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+.room-intro h1 {
+  font-size: 44px;
+  font-weight: 900;
+  line-height: 1.02;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+.room-intro .invite-room-left {
+  margin-top: -10px;
+}
+.home-intro .hero-actions {
+  margin-top: 0;
+}
+/* Dark frosted glass: the glow / poster shows through, blurred. */
+.library-panel {
+  position: relative;
+  flex: 1;
+  min-height: 220px;
+  display: flex;
+  flex-direction: column;
+  /* Same gap on the left, right and bottom. */
+  margin: 40px var(--gutter) var(--gutter);
+  border-radius: 14px;
+  background: rgba(16, 16, 16, 0.5);
+  backdrop-filter: blur(28px) saturate(140%);
+  -webkit-backdrop-filter: blur(28px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  overflow: hidden;
+}
+.library-panel .row-title {
+  margin: 0;
+  padding: 20px 24px 6px;
+}
+.library-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 12px 24px 24px;
+  scrollbar-width: none;
+  /* Cards fade out at the panel's top and bottom edges instead of being cut off. */
+  -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 14px, #000 calc(100% - 20px), transparent 100%);
+  mask-image: linear-gradient(180deg, transparent 0, #000 14px, #000 calc(100% - 20px), transparent 100%);
+}
+.library-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+/* ---------- rows & cards ---------- */
+.rows {
+  padding: 0 var(--gutter) 64px;
+  margin-top: -40px;
+  position: relative;
+  z-index: 2;
+}
+.row-title {
+  font-size: 20px;
+  font-weight: 700;
+  margin: 28px 0 12px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.row {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 10px;
+}
+.card {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--bg-2);
+}
+.card.playable {
+  cursor: pointer;
+}
+/* On hover the card stays put; only the picture inside zooms in. */
+.card .card-pic {
+  position: absolute;
+  inset: 0;
+  transition: transform 0.4s ease;
+}
+.card:hover .card-pic {
+  transform: scale(1.08);
+}
+.card img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.card .poster-fallback {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  padding: 16px;
+  text-align: center;
+  font-weight: 800;
+  font-size: 22px;
+  background: linear-gradient(135deg, #3a0b0e, #141414);
+}
+.card .card-info {
+  position: absolute;
+  inset: auto 0 0 0;
+  padding: 26px 12px 10px;
+  background: linear-gradient(0deg, rgba(0, 0, 0, 0.92), transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.card .card-title {
+  font-weight: 700;
+  font-size: 15px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.card .card-meta {
+  font-size: 12px;
+  color: var(--muted);
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.card .play-hint {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%) scale(0.8);
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  border: 2px solid #fff;
+  background: rgba(0, 0, 0, 0.5);
+  display: grid;
+  place-items: center;
+  font-size: 20px;
+  opacity: 0;
+  transition: all 0.2s;
+}
+.card:hover .play-hint {
+  opacity: 1;
+  transform: translate(-50%, -50%) scale(1);
+}
+/* People watching this video right now: their faces and a red "Watching" pill. */
+.card .card-live {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 9px 3px 3px;
+  border-radius: 999px;
+  background: rgba(20, 20, 20, 0.82);
+  backdrop-filter: blur(6px);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.card .card-live::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--red);
+  box-shadow: 0 0 0 0 rgba(229, 9, 20, 0.6);
+  animation: live-pulse 1.6s ease-out infinite;
+  order: -1;
+  margin-left: 4px;
+}
+.card .card-live-faces {
+  display: inline-flex;
+}
+.card .card-live .avatar {
+  width: 20px;
+  height: 20px;
+  font-size: 10px;
+  border-radius: 50%;
+  color: #fff;
+  box-shadow: 0 0 0 2px rgba(20, 20, 20, 0.9);
+}
+.card .card-live .avatar + .avatar {
+  margin-left: -5px;
+}
+@keyframes live-pulse {
+  70% {
+    box-shadow: 0 0 0 6px rgba(229, 9, 20, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(229, 9, 20, 0);
+  }
+}
+/* In the player: people in the room who are in another video (or none). */
+.people .avatar.elsewhere {
+  opacity: 0.45;
+  filter: grayscale(0.6);
+}
+/* Delete this computer's copy: a small bin that shows on hover. */
+.card .card-delete {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 0;
+  display: grid;
+  place-items: center;
+  font-size: 15px;
+  color: #fff;
+  background: rgba(20, 20, 20, 0.82);
+  backdrop-filter: blur(6px);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.15s, background 0.15s;
+}
+.card:hover .card-delete {
+  opacity: 1;
+}
+.card .card-delete:hover {
+  background: var(--red);
+}
+.card .card-delete[aria-disabled="true"] {
+  color: #888;
+  cursor: not-allowed;
+}
+.card .card-delete[aria-disabled="true"]:hover {
+  background: rgba(20, 20, 20, 0.82);
+}
+.card .bar {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 3px;
+  background: var(--red);
+}
+
+.tag {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 3px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.tag.ready {
+  background: rgba(70, 211, 105, 0.18);
+  color: var(--green);
+}
+.tag.partial {
+  background: rgba(255, 180, 0, 0.18);
+  color: #ffc23d;
+}
+.tag.missing {
+  background: rgba(255, 255, 255, 0.12);
+  color: #ddd;
+}
+
+.dropzone {
+  aspect-ratio: 16 / 9;
+  border: 2px dashed #444;
+  border-radius: 4px;
+  display: grid;
+  place-items: center;
+  text-align: center;
+  color: var(--dim);
+  font-size: 14px;
+  cursor: pointer;
+  transition: all 0.2s;
+  padding: 16px;
+}
+.dropzone:hover,
+.dropzone.over {
+  border-color: var(--red);
+  color: #fff;
+  background: rgba(229, 9, 20, 0.08);
+}
+.dropzone .plus {
+  font-size: 34px;
+  font-weight: 300;
+  display: block;
+  margin-bottom: 4px;
+}
+
+.import-card {
+  aspect-ratio: 16 / 9;
+  border-radius: 4px;
+  background: var(--bg-2);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 8px;
+  font-size: 13px;
+}
+.progress {
+  height: 4px;
+  background: #444;
+  border-radius: 2px;
+  overflow: hidden;
+}
+.progress > div {
+  height: 100%;
+  background: var(--red);
+  transition: width 0.3s;
+}
+
+.empty {
+  color: var(--dim);
+  padding: 30px 0;
+  font-size: 15px;
+}
+
+/* ---------- modal & toast ---------- */
+.modal-back {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: rgba(0, 0, 0, 0.7);
+  display: grid;
+  place-items: center;
+  animation: fade 0.2s;
+}
+.modal {
+  width: 460px;
+  background: #181818;
+  border-radius: 8px;
+  padding: 36px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.8);
+}
+.modal h2 {
+  font-size: 24px;
+}
+.modal-actions {
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+}
+.big-code {
+  font-size: 54px;
+  font-weight: 900;
+  letter-spacing: 0.25em;
+  text-align: center;
+  color: #fff;
+  padding: 8px 0 8px 0.25em;
+  background: #000;
+  border-radius: 6px;
+  border: 1px solid #333;
+}
+.spinner {
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  border: 4px solid rgba(255, 255, 255, 0.15);
+  border-top-color: var(--red);
+  animation: spin 0.9s linear infinite;
+  margin: 0 auto;
+}
+
+.toast {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 90;
+  width: 380px;
+  background: #222;
+  border-radius: 10px;
+  /* Room on the left for the red bar: 10px gap + 5px bar + 16px. */
+  padding: 18px 20px 18px 31px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: 0 16px 50px rgba(0, 0, 0, 0.7);
+  animation: slide 0.3s ease;
+}
+/* The red accent: a rounded bar inset by the same 10px from the top, left and bottom. */
+.toast::before {
+  content: "";
+  position: absolute;
+  top: 10px;
+  bottom: 10px;
+  left: 10px;
+  width: 5px;
+  border-radius: 3px;
+  background: var(--red);
+}
+.toast .actions {
+  display: flex;
+  gap: 8px;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes slide {
+  from {
+    transform: translateY(20px);
+    opacity: 0;
+  }
+}
+
+/* ---------- player ---------- */
+.player {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: #000;
+  cursor: default;
+}
+.player.idle {
+  cursor: none;
+}
+.player video {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000;
+}
+.player-top,
+.player-bottom {
+  position: absolute;
+  left: 0;
+  right: 0;
+  padding: 18px var(--gutter);
+  transition: opacity 0.3s;
+}
+.player.idle .player-top,
+.player.idle .player-bottom {
+  opacity: 0;
+}
+.player-top {
+  top: 0;
+  height: var(--bar-h);
+  padding: 0 calc(var(--controls-w) + 28px) 0 calc(var(--gutter) - 8px);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  isolation: isolate;
+}
+/* A tall, eased fade from the top, so the title, people and window buttons read on
+   any picture. Taller than the bar itself and ignores the mouse. */
+.player-top::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 170px;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(
+    180deg,
+    rgba(0, 0, 0, 0.82) 0%,
+    rgba(0, 0, 0, 0.72) 16%,
+    rgba(0, 0, 0, 0.56) 32%,
+    rgba(0, 0, 0, 0.38) 48%,
+    rgba(0, 0, 0, 0.22) 64%,
+    rgba(0, 0, 0, 0.1) 80%,
+    rgba(0, 0, 0, 0.03) 92%,
+    transparent 100%
+  );
+}
+/* Everyone in the room and the mic, on one dark frosted panel. */
+.player-people,
+.room-cluster {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 7px 7px 13px;
+  /* Same corners as the Host / Join buttons (.btn). */
+  border-radius: 4px;
+  background: rgba(18, 18, 18, 0.6);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(14px) saturate(1.2);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35);
+}
+.player-people .avatar {
+  width: 28px;
+  height: 28px;
+  font-size: 13px;
+}
+.player-people .dot,
+.player-people .mic-off,
+.room-cluster .dot,
+.room-cluster .mic-off {
+  border-color: #1b1b1b;
+}
+.player-people .mic-btn,
+.room-cluster .mic-btn {
+  width: 34px;
+  height: 34px;
+}
+/* The room's top bar: [people · count | mic]   [Leave], all 48 px tall. */
+.room-cluster {
+  height: 48px;
+  gap: 14px;
+  padding: 0 7px 0 14px;
+}
+.player-people .people,
+.room-cluster .people {
+  gap: 14px;
+}
+.room-cluster .avatar {
+  width: 32px;
+  height: 32px;
+}
+.room-cluster .people-count {
+  margin-left: -2px;
+}
+/* Only the host on their own: no mic or count yet, so the pill is just the face. */
+.room-cluster:not(:has(.mic-btn)) {
+  padding-right: 14px;
+}
+/* Same red and corners as Copy invite (.btn.red), as tall as the people box. */
+.room-leave {
+  height: 48px;
+  padding: 0 20px;
+  border-radius: 4px;
+  font-size: 14px;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35);
+}
+.panel-divider {
+  width: 1px;
+  height: 22px;
+  background: rgba(255, 255, 255, 0.16);
+}
+.player-top .title {
+  font-size: 20px;
+  font-weight: 700;
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.icon-btn {
+  background: transparent;
+  border: 0;
+  color: #fff;
+  font-size: 26px;
+  cursor: pointer;
+  padding: 6px;
+  line-height: 1;
+  transition: transform 0.15s;
+}
+.icon-btn:hover {
+  transform: scale(1.15);
+}
+.player-bottom {
+  bottom: 0;
+  background: linear-gradient(0deg, rgba(0, 0, 0, 0.85), transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.seek {
+  position: relative;
+  height: 5px;
+  background: rgba(255, 255, 255, 0.25);
+  cursor: pointer;
+  border-radius: 3px;
+  transition: height 0.15s;
+}
+.seek:hover {
+  height: 8px;
+}
+.seek .loaded {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: rgba(255, 255, 255, 0.4);
+  border-radius: 3px;
+}
+.seek .played {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--red);
+  border-radius: 3px;
+}
+.seek .knob {
+  position: absolute;
+  top: 50%;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--red);
+  transform: translate(-50%, -50%);
+}
+.controls {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.controls .time {
+  font-size: 14px;
+  color: #ddd;
+  font-variant-numeric: tabular-nums;
+}
+.controls .spacer {
+  flex: 1;
+}
+.volume {
+  width: 90px;
+  accent-color: var(--red);
+}
+
+.wait-overlay {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.72);
+  z-index: 5;
+  animation: fade 0.25s;
+}
+.wait-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  text-align: center;
+  max-width: 520px;
+}
+.wait-box .pct {
+  font-size: 64px;
+  font-weight: 900;
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+}
+.wait-box .msg {
+  font-size: 20px;
+  font-weight: 600;
+}
+.wait-box .sub {
+  color: var(--muted);
+  font-size: 15px;
+}
+.wait-box .progress {
+  width: 320px;
+  height: 6px;
+}
+
+/* ---------- people in the room ---------- */
+.people {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  position: relative;
+}
+.people-item {
+  position: relative;
+  display: inline-flex;
+}
+.people .avatar {
+  border: 0;
+  color: #fff;
+  font: inherit;
+  font-weight: 800;
+  font-size: 14px;
+  cursor: pointer;
+  transition: box-shadow 0.12s, opacity 0.2s;
+}
+.people .avatar.talking {
+  box-shadow: 0 0 0 2px var(--green), 0 0 12px rgba(70, 211, 105, 0.65);
+}
+.people .avatar.away {
+  opacity: 0.5;
+}
+.avatar.slot-0 {
+  background: var(--red);
+}
+.avatar.slot-1 {
+  background: #2b6ee5;
+}
+.avatar.slot-2 {
+  background: #18946a;
+}
+.avatar.slot-3 {
+  background: #8a4fd6;
+}
+.avatar.slot-4 {
+  background: #d07418;
+}
+.dot.away {
+  background: #e5a50a;
+}
+.mic-off {
+  position: absolute;
+  left: -4px;
+  bottom: -4px;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: #333;
+  border: 2px solid var(--bg);
+  display: grid;
+  place-items: center;
+  font-size: 8px;
+  color: #ddd;
+}
+.people-pop {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: -8px;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  background: rgba(24, 24, 24, 0.96);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6);
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 600;
+}
+.people-pop-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.people-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #cfcfcf;
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.people-count svg {
+  font-size: 14px;
+  color: var(--muted);
+}
+.reconnecting {
+  font-size: 13px;
+  color: #e5a50a;
+}
+.invite-room-left {
+  margin-top: 10px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.queue-note {
+  margin-top: 4px;
+  font-size: 13px;
+}
+
+/* ---------- voice ---------- */
+.mic-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 0;
+  background: rgba(109, 109, 110, 0.7);
+  color: #fff;
+  font-size: 17px;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  transition: box-shadow 0.08s linear, background 0.15s;
+}
+.mic-btn:hover {
+  background: rgba(140, 140, 140, 0.8);
+}
+.mic-btn.on {
+  background: #1f6b35;
+}
+/* ---------- icons (Phosphor, fill) ---------- */
+svg {
+  flex-shrink: 0;
+}
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+.icon-btn.skip {
+  position: relative;
+  font-size: 28px;
+}
+.icon-btn.skip span {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 9px;
+  font-weight: 800;
+  padding-top: 1px;
+}
+.mic-btn svg {
+  width: 20px;
+  height: 20px;
+}
+.dropzone .plus svg {
+  width: 38px;
+  height: 38px;
+}
+
+/* ---------- remembered friends and family ---------- */
+.partners {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 26px;
+}
+.partner-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px 10px 10px;
+  border-radius: 10px;
+  background: rgba(20, 20, 20, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  backdrop-filter: blur(6px);
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+.partner-card.live {
+  border-color: var(--green);
+  box-shadow: 0 0 18px rgba(70, 211, 105, 0.25);
+}
+.partner-card .avatar {
+  width: 38px;
+  height: 38px;
+  font-size: 17px;
+}
+.partner-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 120px;
+}
+.partner-info b {
+  font-size: 15px;
+}
+.partner-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted, #b3b3b3);
+}
+.partner-status .d {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #666;
+}
+.partner-status .d.on {
+  background: var(--green);
+}
+.partner-card .icon-btn.forget {
+  font-size: 17px;
+  color: #8c8c8c;
+}
+.partner-card .icon-btn.forget:hover {
+  color: #fff;
+}
+.partner-confirm {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 4px 0 8px;
+  font-size: 14px;
+  color: #ddd;
+  cursor: pointer;
+  text-align: left;
+}
+.check input {
+  margin-top: 3px;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--red);
+  flex-shrink: 0;
+}
+
+/* ---------- window chrome (no native title bar) ---------- */
+.window-controls {
+  position: fixed;
+  top: 0;
+  right: 0;
+  z-index: 200;
+  display: flex;
+  transition: opacity 0.3s;
+}
+/* Shaped like Windows' caption buttons: flat, full height, flush with the corner. */
+.wc {
+  width: 46px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.86);
+  display: grid;
+  place-items: center;
+  cursor: default;
+  transition: background-color 0.1s, color 0.1s;
+}
+.wc svg {
+  width: 10px;
+  height: 10px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1;
+  shape-rendering: crispEdges;
+  /* Keeps the lines readable over a bright video frame; invisible on dark. */
+  filter: drop-shadow(0 0 1.5px rgba(0, 0, 0, 0.55));
+}
+.wc svg.x {
+  shape-rendering: geometricPrecision;
+}
+.wc:hover {
+  background: rgba(255, 255, 255, 0.09);
+  color: #fff;
+}
+.wc:active {
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(255, 255, 255, 0.6);
+}
+.wc.close:hover {
+  background: #e81123;
+  color: #fff;
+}
+.wc.close:active {
+  background: #b5101d;
+  color: rgba(255, 255, 255, 0.8);
+}
+.wc:hover svg,
+.wc:active svg {
+  filter: none;
+}
+.wc:focus-visible {
+  outline: 1px solid rgba(255, 255, 255, 0.7);
+  outline-offset: -3px;
+}
+.window-controls.blurred .wc:not(:hover) {
+  color: rgba(255, 255, 255, 0.4);
+}
+/* Hidden with the player's controls while a video plays, back on mouse move. */
+.ui-idle .window-controls {
+  opacity: 0;
+}
+/* Fullscreen video: no window controls at all. */
+:root:fullscreen .window-controls {
+  display: none;
+}
+/* Screens without a top bar still need somewhere to drag the window from. */
+.drag-strip {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--bar-h);
+  z-index: 1;
+}
+
+/* ---------- scrollbars ---------- */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-button {
+  display: none;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background-color: rgba(255, 255, 255, 0.14);
+  border: 3px solid transparent;
+  border-radius: 10px;
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(255, 255, 255, 0.3);
+}
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+/* Home and Room scroll natively but draw their own floating, inset scrollbar
+   (OverlayScrollbar), so the page runs edge to edge. */
+.home,
+.room {
+  scrollbar-width: none;
+}
+.home::-webkit-scrollbar,
+.room::-webkit-scrollbar {
+  display: none;
+}
+.overlay-scroll {
+  position: fixed;
+  right: 10px;
+  width: 12px;
+  z-index: 20;
+  display: flex;
+  justify-content: center;
+}
+.overlay-thumb {
+  position: absolute;
+  top: 0;
+  width: 5px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.22);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25);
+  cursor: default;
+  transition: width 0.15s, background-color 0.2s;
+  will-change: transform;
+}
+.overlay-thumb.active {
+  background: rgba(255, 255, 255, 0.4);
+}
+.overlay-scroll:hover .overlay-thumb,
+.overlay-thumb.dragging {
+  width: 8px;
+  background: rgba(255, 255, 255, 0.55);
+}
+
+/* ---------- narrow windows ---------- */
+@media (max-width: 1180px) {
+  .person .role {
+    display: none;
+  }
+}
+
+/* ---------- automatic updates ---------- */
+/* Automatic updates: a small card in the bottom-left corner while one downloads. */
+.update-pill {
+  position: fixed;
+  left: 24px;
+  bottom: 24px;
+  z-index: 92;
+  width: 340px;
+  max-width: calc(100% - 48px);
+  padding: 14px 16px 13px;
+  border-radius: 12px;
+  background: rgba(24, 24, 24, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(14px) saturate(1.2);
+  box-shadow: 0 16px 50px rgba(0, 0, 0, 0.6);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  animation: slide 0.3s ease;
+  pointer-events: none;
+}
+.update-pill-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 14px;
+  min-width: 0;
+}
+.update-pill-head svg {
+  color: var(--red);
+  font-size: 15px;
+}
+.update-pill.ready .update-pill-head svg,
+.update-pill.verifying .update-pill-head svg {
+  color: var(--green);
+}
+.update-pill-head b {
+  flex: 1;
+}
+.update-pct {
+  font-size: 13px;
+  font-weight: 700;
+  color: #ddd;
+  font-variant-numeric: tabular-nums;
+}
+.update-bar {
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+.update-bar i {
+  display: block;
+  height: 100%;
+  background: var(--red);
+  border-radius: 3px;
+  transition: width 0.2s linear;
+}
+.update-bar.paused i {
+  background: #8c8c8c;
+}
+.update-bar.done i {
+  background: var(--green);
+}
+.update-line {
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.spin {
+  animation: spin 1.1s linear infinite;
+}
+
+/* ---------- avatars and the profile panel ---------- */
+.avatar.pic {
+  background: transparent;
+}
+.avatar-img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  border-radius: inherit;
+  pointer-events: none;
+}
+button.me-chip {
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  padding: 4px 8px 4px 4px;
+  margin-right: -8px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+button.me-chip:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+.modal-back.frosted {
+  background: rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(14px) saturate(1.1);
+}
+.profile-panel {
+  width: 500px;
+  padding: 30px 32px 28px;
+  gap: 18px;
+  background: rgba(24, 24, 24, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  animation: rise 0.25s ease both;
+}
+.profile-head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.avatar.profile-preview,
+.avatar.welcome-preview {
+  width: 72px;
+  height: 72px;
+  flex: none;
+  font-size: 32px;
+  border-radius: 8px;
+}
+.profile-name {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.profile-name span,
+.welcome-label {
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--dim);
+}
+.profile-note {
+  margin: -4px 0 0;
+  font-size: 13px;
+  color: var(--dim);
+}
+/* One scrolling panel: Shuffle, the letter, then every style mixed together. */
+.avatar-picker {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 8px;
+  max-height: 236px;
+  overflow-y: auto;
+  padding: 10px;
+  margin: 0 -2px;
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 10px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.25) transparent;
+}
+.avatar-option {
+  aspect-ratio: 1;
+  border: 0;
+  padding: 0;
+  border-radius: 8px;
+  background: var(--bg-3);
+  cursor: pointer;
+  overflow: hidden;
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+  transition: transform 0.12s, outline-color 0.12s;
+  display: grid;
+  place-items: center;
+  color: #fff;
+}
+.avatar-option:hover {
+  transform: scale(1.05);
+}
+.avatar-option.on {
+  outline-color: #fff;
+}
+.avatar-option img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  animation: fade 0.25s;
+}
+.avatar-option.letter {
+  background: var(--red);
+  font-size: 26px;
+  font-weight: 800;
+}
+.avatar-option.shuffle {
+  font-size: 22px;
+  color: var(--muted);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px dashed rgba(255, 255, 255, 0.2);
+}
+.avatar-option.shuffle:hover {
+  color: #fff;
+}
+.welcome-card.with-avatar {
+  width: 560px;
+}
+.welcome-name {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.welcome-name .input {
+  flex: 1;
+}
+.welcome-avatar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.people .avatar.pic {
+  padding: 0;
+}
+
+/* ---------- one-line names ---------- */
+/* A video's name never takes more than one line: a long one ends in "…". */
+.clip {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+b.clip,
+span.clip {
+  display: inline-block;
+  vertical-align: bottom;
+}
+.card .poster-fallback .clip {
+  max-width: 100%;
+}
+
+/* ---------- upload pop-up ---------- */
+.upload-modal {
+  width: 520px;
+}
+.upload-poster {
+  aspect-ratio: 16 / 9;
+  border-radius: 6px;
+  overflow: hidden;
+  background: #0d0d0d;
+}
+.upload-poster img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.upload-poster-empty {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  font-size: 48px;
+  color: #555;
+}
+.upload-file {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  font-size: 13px;
+  margin-top: -6px;
+}
+.upload-file .clip {
+  flex: 1;
+}
+.upload-meta {
+  flex: none;
+  white-space: nowrap;
+}
+.upload-name {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--muted);
+}
+.modal .delete-title {
+  display: block;
+  font-size: 16px;
+  margin-top: -8px;
+}
+.room-cluster .people-pop {
+  top: calc(100% + 20px);
+}
+
+/* ---------- web version (GitHub Pages; html.web, set in main.tsx) ----------
+   The browser draws its own window, so there are no window buttons to keep room for,
+   and the page has to fit phones and tablets as well as desktops. */
+html.web {
+  --controls-w: 0px;
+}
+/* Host and Join are shown but switched off until the web version can do them. */
+.btn .soon {
+  margin-left: 2px;
+  padding: 3px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.btn:disabled .soon {
+  /* Keeps the badge readable while the button itself is dimmed. */
+  background: rgba(255, 255, 255, 0.24);
+}
+.btn:disabled:active {
+  transform: none;
+}
+.get-app {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  border-bottom: 1px solid transparent;
+  transition: color 0.15s, border-color 0.15s;
+}
+.get-app:hover,
+.get-app:focus-visible {
+  color: #fff;
+  border-color: rgba(255, 255, 255, 0.5);
+  outline: none;
+}
+.dropzone.off,
+.dropzone.off:hover {
+  cursor: default;
+  border-color: #3a3a3a;
+  color: var(--dim);
+  background: none;
+}
+html.web .btn:focus-visible,
+html.web .me-chip:focus-visible,
+html.web .avatar-option:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  html.web *,
+  html.web *::before,
+  html.web *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Tablets and small laptop windows. */
+@media (max-width: 760px) {
+  html.web {
+    --bar-h: 56px;
+    --gutter: 18px;
+  }
+  html.web .home-intro p {
+    font-size: 16px;
+  }
+  html.web .library-panel {
+    margin-top: 24px;
+  }
+  html.web .library-panel .row-title {
+    padding: 16px 16px 4px;
+  }
+  html.web .row {
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  }
+  html.web .modal,
+  html.web .profile-panel,
+  html.web .welcome-card,
+  html.web .welcome-card.with-avatar {
+    width: calc(100vw - 2 * var(--gutter));
+    max-width: 520px;
+    max-height: calc(100dvh - 2 * var(--gutter));
+    overflow-y: auto;
+    padding: 26px 20px;
+  }
+  html.web .welcome-card h1 {
+    font-size: 23px;
+  }
+  html.web .avatar-picker {
+    grid-template-columns: repeat(5, 1fr);
+    max-height: 200px;
+  }
+  html.web .intro .lede {
+    font-size: 16px;
+  }
+}
+/* Phones. */
+@media (max-width: 480px) {
+  html.web .hero-actions {
+    flex-wrap: wrap;
+  }
+  html.web .hero-actions .btn.big {
+    flex: 1 1 0;
+    justify-content: center;
+    padding: 12px 14px;
+    font-size: 16px;
+  }
+  html.web .me-chip {
+    max-width: 46vw;
+  }
+  html.web .avatar-picker {
+    grid-template-columns: repeat(4, 1fr);
+  }
+  html.web .intro .btn {
+    min-width: 0;
+    width: 100%;
+  }
+  html.web .modal-actions .btn {
+    flex: 1;
+    justify-content: center;
+  }
+}
+/* Short screens (phones held sideways): let the whole page scroll instead of
+   squeezing the library panel to nothing. */
+@media (max-height: 520px) {
+  html.web .home {
+    overflow-y: auto;
+  }
+  html.web .library-panel {
+    flex: none;
+    min-height: 260px;
+  }
+  /* The bar scrolls away with the page instead of covering the intro, and the red
+     glow stays put behind everything so it never ends partway down. */
+  html.web .home .topbar {
+    position: absolute;
+  }
+  html.web .home .hero.backdrop {
+    position: fixed;
+  }
+}

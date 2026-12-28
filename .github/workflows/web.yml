@@ -1,4 +1,4 @@
-# Builds the web version (npm run build:web) and publishes it on GitHub Pages:
+# Builds Hearth web (hearth-server-web/, npm run build:web) and publishes it on GitHub Pages:
 # https://itsabhinavs.github.io/Hearth/
 # Runs on every push to main that touches the UI, or by hand from the Actions tab.
 name: Web version
@@ -7,13 +7,13 @@ on:
   push:
     branches: [main]
     paths:
-      - "src/**"
-      - "public/**"
-      - "index.html"
-      - "package.json"
-      - "package-lock.json"
-      - "vite.config.ts"
-      - "tsconfig.json"
+      - "hearth-server-web/src/**"
+      - "hearth-server-web/public/**"
+      - "hearth-server-web/index.html"
+      - "hearth-server-web/package.json"
+      - "hearth-server-web/package-lock.json"
+      - "hearth-server-web/vite.config.ts"
+      - "hearth-server-web/tsconfig.json"
       - ".github/workflows/web.yml"
   workflow_dispatch:
 
@@ -30,12 +30,16 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: hearth-server-web
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
+          cache-dependency-path: hearth-server-web/package-lock.json
       - run: npm ci
       - run: npx vitest run
       - run: npm run build:web
@@ -43,7 +47,7 @@ jobs:
       - run: touch dist-web/.nojekyll
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: dist-web
+          path: hearth-server-web/dist-web
 
   deploy:
     needs: build

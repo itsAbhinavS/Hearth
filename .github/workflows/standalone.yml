@@ -1,0 +1,63 @@
+# Builds Hearth Standalone (hearth-standalone/), the peer-to-peer Windows app, and
+# runs its checks that need no network. The installer is kept as an
+# artifact; `node scripts/release.mjs sign` signs it for a release.
+name: Standalone
+
+on:
+  push:
+    branches: [main, develop, "feature/**"]
+    paths:
+      - "hearth-standalone/**"
+      - "!hearth-standalone/**/*.md"
+      - "!hearth-standalone/docs/**"
+      - ".github/workflows/standalone.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: standalone-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+    working-directory: hearth-standalone
+
+jobs:
+  windows:
+    name: Windows
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: hearth-standalone/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: hearth-standalone/src-tauri
+
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npx vitest run
+
+      - name: Rust tests (updater, library)
+        working-directory: hearth-standalone/src-tauri
+        run: cargo test --lib --test update --test library
+
+      - name: Build
+        run: npx tauri build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hearth-standalone-Windows
+          path: hearth-standalone/src-tauri/target/release/bundle/nsis/*.exe
+          if-no-files-found: error
