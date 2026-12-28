@@ -54,7 +54,15 @@ async function find(what, pick, timeout = 60_000) {
 const text = (s) => (n) => n.text.trim() === s;
 const has = (s) => (n) => n.text.includes(s);
 const tap = (n) => adb("shell", "input", "tap", String(n.x), String(n.y));
+/** The on-screen keyboard covers the page's buttons: close it before tapping one. */
+async function hideKeyboard() {
+  if (/mInputShown=true/.test(adb("shell", "dumpsys", "input_method"))) {
+    adb("shell", "input", "keyevent", "KEYCODE_BACK");
+    await sleep(800);
+  }
+}
 async function tapText(label, pick = text(label), last = false) {
+  await hideKeyboard();
   const hits = await find(label, pick);
   tap(last ? hits[hits.length - 1] : hits[0]);
   log(`tapped "${label}"`);

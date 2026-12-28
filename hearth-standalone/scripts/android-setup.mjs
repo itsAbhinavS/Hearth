@@ -58,6 +58,26 @@ patch(path.join(main, "res", "values", "strings.xml"), (t) =>
   t.replace(/(<string name="app_name">)[^<]*(<\/string>)/, "$1Hearth$2").replace(/(<string name="main_activity_title">)[^<]*(<\/string>)/, "$1Hearth$2"),
 );
 
+// Hearth's dark look from the first frame: launch screen, status bar and navigation
+// bar in the page's own #141414 with light icons, and the same behind the app icon.
+const theme = `<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- Written by scripts/android-setup.mjs: change it there. -->
+    <style name="Theme.hearth" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="android:windowBackground">@color/hearth_background</item>
+        <item name="android:statusBarColor">@color/hearth_background</item>
+        <item name="android:navigationBarColor">@color/hearth_background</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">false</item>
+        <item name="colorPrimary">@color/hearth_red</item>
+    </style>
+</resources>
+`;
+for (const dir of ["values", "values-night"]) fs.writeFileSync(path.join(main, "res", dir, "themes.xml"), theme);
+patch(path.join(main, "res", "values", "colors.xml"), (t) =>
+  t.includes("hearth_background") ? t : t.replace("</resources>", `    <color name="hearth_background">#FF141414</color>\n    <color name="hearth_red">#FFE50914</color>\n</resources>`),
+);
+patch(path.join(main, "res", "values", "ic_launcher_background.xml"), (t) => t.replace(/#FFFFFF/i, "#141414"));
+
 // The activity.
 const activity = fs
   .readdirSync(path.join(main, "java"), { recursive: true })
