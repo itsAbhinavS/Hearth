@@ -35,6 +35,7 @@ fn err(e: impl std::fmt::Display) -> String {
 }
 
 /// %APPDATA%/Hearth Standalone (apart from Hearth Server's %APPDATA%/Hearth), or HEARTH_DATA_DIR when set (lets two copies run on one PC).
+/// On Android: the app's own private folder.
 fn data_dir(app: &tauri::App) -> PathBuf {
     if let Ok(dir) = std::env::var("HEARTH_DATA_DIR") {
         return PathBuf::from(dir);
@@ -223,8 +224,12 @@ fn start_updater(app: &tauri::App, dir: &std::path::Path, emit: Emit, net: Arc<N
         }
         Err(_) => false,
     };
-    #[cfg(not(debug_assertions))]
+    #[cfg(all(not(debug_assertions), not(target_os = "android")))]
     let enabled = true;
+    // The Android app is installed from an APK by hand and can't install a Windows
+    // update: it never checks.
+    #[cfg(target_os = "android")]
+    let enabled = false;
     let updater = update::Updater::new(cfg, emit)?;
     if enabled {
         tauri::async_runtime::spawn(updater.clone().run());
@@ -239,6 +244,7 @@ async fn send_sync(state: State<'_>, data: Value) -> CmdResult<()> {
     state.net.send_sync(data).await.map_err(err)
 }
 
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tracing_subscriber::fmt()
         .with_env_filter(
