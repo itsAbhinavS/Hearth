@@ -190,6 +190,14 @@ jobs:
           cat host.log
           echo "INVITE=$(grep -m1 HEARTH_INVITE host.log | cut -d' ' -f2)" >> "$GITHUB_ENV"
 
+      # The emulator copies the machine's DNS setup, and Ubuntu's local stub resolver
+      # (127.0.0.53) leaves it with no DNS at all. Hand it the real upstream servers.
+      - name: DNS for the emulator
+        run: |
+          UP=$(resolvectl status 2>/dev/null | awk '/DNS Servers:/ {print $3; exit}')
+          echo "EMU_DNS=${UP:+$UP,}8.8.8.8" >> "$GITHUB_ENV"
+          echo "upstream DNS: ${UP:-none found}"
+
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -202,7 +210,7 @@ jobs:
           arch: x86_64
           target: google_apis
           working-directory: hearth-standalone
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -dns-server ${{ env.EMU_DNS }}
           disable-animations: true
           script: node scripts/android-e2e.mjs apk/hearth-test.apk ${{ env.INVITE }} host.log
 
